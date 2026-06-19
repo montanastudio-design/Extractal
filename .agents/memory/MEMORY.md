@@ -1,0 +1,2 @@
+- [Gravity Zero Architecture](gravity-zero-arch.md) — NestJS backend, React/Vite frontend, Phase 1 complete with RBAC + JWT + 20+ module stubs
+- [NestJS Import Quirks](nestjs-import-quirks.md) — Known import issues with compression and jsonwebtoken in this project

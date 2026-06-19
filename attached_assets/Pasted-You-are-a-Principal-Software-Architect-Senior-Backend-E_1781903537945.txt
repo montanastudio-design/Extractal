@@ -1,0 +1,504 @@
+You are a Principal Software Architect, Senior Backend Engineer, Senior Frontend Engineer, and DevOps Engineer.
+
+Your task is to build the FOUNDATION ARCHITECTURE of an enterprise-grade business management platform called Gravity Zero.
+
+IMPORTANT:
+
+This is PHASE 1 ONLY.
+
+DO NOT implement business modules yet.
+
+DO NOT implement inventory.
+
+DO NOT implement purchases.
+
+DO NOT implement transfers.
+
+DO NOT implement sales.
+
+DO NOT implement finance.
+
+DO NOT implement business logic.
+
+Your only goal is to build a production-ready architecture that future phases will extend.
+
+Everything must be scalable, modular, maintainable, auditable, and enterprise-grade.
+
+--------------------------------------------------
+PROJECT OVERVIEW
+--------------------------------------------------
+
+Project Name:
+Gravity Zero
+
+Type:
+Enterprise Business Management Platform
+
+Architecture Goals:
+
+- Clean Architecture
+- Modular Architecture
+- RBAC Authorization
+- Auditability
+- Scalability
+- Maintainability
+- Production Ready
+
+--------------------------------------------------
+TECH STACK
+--------------------------------------------------
+
+Backend
+
+- NestJS
+- TypeScript
+- Prisma ORM
+- PostgreSQL
+
+Frontend
+
+- React
+- TypeScript
+- Vite
+- TailwindCSS
+- shadcn/ui
+
+Authentication
+
+- JWT
+- Refresh Tokens
+
+Storage
+
+- S3 Compatible Storage
+- Cloudflare R2 Ready
+
+Identifiers
+
+- UUID everywhere
+
+Timezone
+
+- Store everything in UTC
+
+--------------------------------------------------
+BACKEND ARCHITECTURE
+--------------------------------------------------
+
+Generate a NestJS project with the following modules:
+
+auth
+
+users
+
+roles
+
+permissions
+
+config
+
+units
+
+locations
+
+cash-registers
+
+products
+
+inventory
+
+lots
+
+suppliers
+
+purchases
+
+transfers
+
+customers
+
+sales
+
+special-orders
+
+finance
+
+incidents
+
+alerts
+
+notifications
+
+documents
+
+files
+
+events
+
+system
+
+--------------------------------------------------
+MODULE STRUCTURE
+--------------------------------------------------
+
+Every module must contain:
+
+module
+controller
+service
+repository
+
+dto/
+entities/
+guards/
+policies/
+
+Example:
+
+sales/
+  sales.module.ts
+  sales.controller.ts
+  sales.service.ts
+  sales.repository.ts
+  dto/
+  entities/
+  guards/
+  policies/
+
+--------------------------------------------------
+DATABASE SETUP
+--------------------------------------------------
+
+Configure PostgreSQL.
+
+Configure Prisma.
+
+Create:
+
+prisma/
+
+schema.prisma
+
+migrations/
+
+seed/
+
+Do not create business models yet.
+
+Only prepare architecture.
+
+--------------------------------------------------
+AUTHENTICATION
+--------------------------------------------------
+
+Implement:
+
+JWT Authentication
+
+Access Token
+
+Refresh Token
+
+CurrentUser Decorator
+
+JwtAuthGuard
+
+RolesGuard
+
+PermissionsGuard
+
+Session Tracking Structure
+
+Token Rotation Ready
+
+Recommended defaults:
+
+Access Token:
+15 minutes
+
+Refresh Token:
+30 days
+
+--------------------------------------------------
+RBAC FOUNDATION
+--------------------------------------------------
+
+Prepare architecture for:
+
+User
+
+Role
+
+Permission
+
+RolePermission
+
+UserUnit
+
+Generate basic Prisma models only for RBAC.
+
+No business models yet.
+
+Authorization flow:
+
+User
+→ UserUnit
+→ Role
+→ RolePermission
+→ Permission
+
+Do not support direct user permissions.
+
+--------------------------------------------------
+GLOBAL API RESPONSE FORMAT
+--------------------------------------------------
+
+Success Response:
+
+{
+  success: true,
+  message: string,
+  data: any,
+  meta?: any
+}
+
+Error Response:
+
+{
+  success: false,
+  message: string,
+  errorCode: string,
+  details?: any
+}
+
+Create reusable response helpers.
+
+--------------------------------------------------
+VALIDATION
+--------------------------------------------------
+
+Configure:
+
+class-validator
+
+class-transformer
+
+Global ValidationPipe
+
+Whitelist enabled
+
+Transform enabled
+
+Reject unknown properties
+
+--------------------------------------------------
+EXCEPTION HANDLING
+--------------------------------------------------
+
+Create:
+
+Global Exception Filter
+
+Business Exception Base Class
+
+Validation Exception Handler
+
+Logging Exception Handler
+
+--------------------------------------------------
+LOGGING
+--------------------------------------------------
+
+Create centralized logging infrastructure.
+
+Requirements:
+
+Application Logs
+
+Security Logs
+
+Error Logs
+
+Audit Logs
+
+Structured logging only.
+
+--------------------------------------------------
+EVENT INFRASTRUCTURE
+--------------------------------------------------
+
+Create Event Module.
+
+Create Event Service.
+
+Create interfaces for future event publishing.
+
+Every module must be able to emit events later.
+
+Do not implement business events yet.
+
+--------------------------------------------------
+FILE STORAGE FOUNDATION
+--------------------------------------------------
+
+Create Files Module.
+
+Prepare abstraction layer:
+
+StorageProvider Interface
+
+S3Provider
+
+CloudflareR2Provider
+
+Do not implement upload logic yet.
+
+Only architecture.
+
+--------------------------------------------------
+CONFIGURATION SYSTEM
+--------------------------------------------------
+
+Implement:
+
+ConfigModule
+
+Environment Validation
+
+.env
+
+.env.example
+
+Required configuration schemas
+
+--------------------------------------------------
+SWAGGER
+--------------------------------------------------
+
+Configure Swagger.
+
+Auto-document APIs.
+
+Provide:
+
+/api/docs
+
+--------------------------------------------------
+API VERSIONING
+--------------------------------------------------
+
+Use:
+
+/api/v1
+
+Architecture must support future versions.
+
+--------------------------------------------------
+FRONTEND ARCHITECTURE
+--------------------------------------------------
+
+Generate React + Vite project.
+
+Create structure:
+
+src/
+
+pages/
+components/
+layouts/
+hooks/
+services/
+contexts/
+routes/
+types/
+utils/
+
+--------------------------------------------------
+LAYOUTS
+--------------------------------------------------
+
+Create empty layouts:
+
+GlobalLayout
+
+BranchLayout
+
+WarehouseLayout
+
+EcommerceLayout
+
+--------------------------------------------------
+AUTH FRONTEND
+--------------------------------------------------
+
+Implement:
+
+Auth Context
+
+JWT Storage Strategy
+
+Refresh Token Strategy
+
+Protected Routes
+
+Login Page
+
+Logout Flow
+
+--------------------------------------------------
+DASHBOARDS
+--------------------------------------------------
+
+Create placeholder pages only:
+
+Global Dashboard
+
+Branch Dashboard
+
+Warehouse Dashboard
+
+Ecommerce Dashboard
+
+No business widgets yet.
+
+--------------------------------------------------
+CODE QUALITY
+--------------------------------------------------
+
+Enable:
+
+ESLint
+
+Prettier
+
+Path Aliases
+
+Environment Separation
+
+Production Build Ready
+
+--------------------------------------------------
+DELIVERABLES
+--------------------------------------------------
+
+Generate:
+
+1. Complete project structure
+2. Backend architecture
+3. Frontend architecture
+4. Prisma configuration
+5. PostgreSQL configuration
+6. Authentication foundation
+7. RBAC foundation
+8. Event foundation
+9. File storage foundation
+10. Swagger configuration
+11. Logging infrastructure
+12. Environment configuration
+13. Development roadmap for Phase 2
+
+IMPORTANT:
+
+Do not implement business modules yet.
+
+Focus only on creating a production-ready foundation architecture for Gravity Zero.
