@@ -1,7 +1,7 @@
 // ============================================================
 // Gravity Zero — Prisma Schema
-// Phase 1: RBAC Foundation Only
-// Phase 2+ will extend with business models
+// Phase 1: RBAC Foundation
+// Phase 2: Core Business Structure (Units, Locations, CashRegisters)
 // ============================================================
 
 generator client {
@@ -11,6 +11,26 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum UnitType {
+  BRANCH
+  WAREHOUSE
+  ECOMMERCE
+}
+
+enum UnitStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum CashRegisterStatus {
+  ACTIVE
+  INACTIVE
 }
 
 // ============================================================
@@ -80,7 +100,7 @@ model RolePermission {
 }
 
 // Authorization flow: User → UserUnit → Role → RolePermission → Permission
-// Units represent business units (branches, warehouses, etc.) — Phase 2
+// unitId is a loose string reference; Unit entity is the Phase 2 Unit model
 model UserUnit {
   id        String   @id @default(uuid())
   userId    String
@@ -138,4 +158,68 @@ model AuditLog {
   @@index([resource, resourceId])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// ============================================================
+// PHASE 2 — CORE BUSINESS STRUCTURE
+// ============================================================
+
+// A Unit is a business entity: Branch, Warehouse, or Ecommerce channel.
+// Single company — no multi-tenancy.
+model Unit {
+  id          String     @id @default(uuid())
+  code        String     @unique
+  name        String
+  description String?
+  type        UnitType
+  status      UnitStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  locations     Location[]
+  cashRegisters CashRegister[]
+
+  @@index([type])
+  @@index([status])
+  @@map("units")
+}
+
+// Locations support unlimited hierarchy within a Unit.
+// A Location belongs to exactly one Unit and may have a parent Location.
+model Location {
+  id               String   @id @default(uuid())
+  unitId           String
+  code             String
+  name             String
+  description      String?
+  parentLocationId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  unit           Unit       @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  parentLocation Location?  @relation("LocationHierarchy", fields: [parentLocationId], references: [id])
+  children       Location[] @relation("LocationHierarchy")
+
+  @@unique([unitId, code])
+  @@index([unitId])
+  @@index([parentLocationId])
+  @@map("locations")
+}
+
+// Cash Registers belong only to BRANCH or ECOMMERCE units.
+// Warehouses cannot have cash registers.
+model CashRegister {
+  id        String             @id @default(uuid())
+  unitId    String
+  code      String             @unique
+  name      String
+  status    CashRegisterStatus @default(ACTIVE)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  unit Unit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@index([unitId])
+  @@index([status])
+  @@map("cash_registers")
 }

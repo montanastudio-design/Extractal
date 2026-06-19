@@ -1,0 +1,296 @@
+You are continuing an existing Gravity Zero codebase.
+
+IMPORTANT:
+
+This project already contains:
+
+* NestJS architecture
+* Prisma
+* PostgreSQL
+* JWT Authentication
+* Refresh Tokens
+* RBAC
+* Audit Logs
+* Swagger
+* Global Validation
+* Exception Filters
+* Event Infrastructure
+* File Infrastructure
+
+DO NOT regenerate architecture.
+
+DO NOT regenerate authentication.
+
+DO NOT regenerate RBAC.
+
+DO NOT regenerate logging.
+
+DO NOT regenerate Swagger.
+
+DO NOT modify existing security infrastructure.
+
+Only extend the existing codebase.
+
+⸻
+
+PHASE 2 GOAL
+
+Implement the Core Business Structure required by all future Gravity Zero modules.
+
+This phase must create the organizational foundation for:
+
+* Branches
+* Warehouses
+* Ecommerce
+* Internal Locations
+* Cash Registers
+
+Everything else (inventory, products, purchases, sales, transfers, finance) will depend on these entities.
+
+⸻
+
+EXISTING MODULES
+
+Use and complete:
+
+UnitsModule
+LocationsModule
+CashRegistersModule
+
+Do not create new modules if existing ones already exist.
+
+⸻
+
+BUSINESS RULES
+
+Gravity Zero operates a SINGLE company.
+
+This is NOT a multi-tenant system.
+
+There is only one company.
+
+The company may contain unlimited:
+
+* Branches
+* Warehouses
+* Ecommerce channels
+
+⸻
+
+UNIT ENTITY
+
+Create Prisma model:
+
+Unit
+
+Fields:
+
+id UUID
+code String unique
+name String
+description String nullable
+
+type Enum
+
+ACTIVE
+INACTIVE
+
+createdAt
+updatedAt
+
+⸻
+
+UNIT TYPES
+
+Enum UnitType
+
+BRANCH
+WAREHOUSE
+ECOMMERCE
+
+⸻
+
+UNIT RULES
+
+Every Unit may contain:
+
+Users
+Locations
+Cash Registers
+
+Warehouses do not perform sales.
+
+Branches perform sales.
+
+Ecommerce performs sales.
+
+⸻
+
+LOCATION ENTITY
+
+Create Prisma model:
+
+Location
+
+Fields:
+
+id UUID
+unitId
+
+code
+name
+description
+
+parentLocationId nullable
+
+createdAt
+updatedAt
+
+⸻
+
+LOCATION RULES
+
+Locations support hierarchy.
+
+Examples:
+
+Main Warehouse
+Shelf A
+Shelf B
+
+Branch Store
+Sales Area
+Internal Storage
+Damaged Products
+
+Locations are unlimited.
+
+Locations belong to a Unit.
+
+⸻
+
+CASH REGISTER ENTITY
+
+Create Prisma model:
+
+CashRegister
+
+Fields:
+
+id UUID
+unitId
+
+code unique
+name
+
+status
+
+ACTIVE
+INACTIVE
+
+createdAt
+updatedAt
+
+⸻
+
+CASH REGISTER RULES
+
+Cash Registers belong only to:
+
+BRANCH
+ECOMMERCE
+
+Warehouses cannot create cash registers.
+
+⸻
+
+AUDIT REQUIREMENTS
+
+All create/update/deactivate operations must generate AuditLog entries.
+
+Use existing audit infrastructure.
+
+⸻
+
+API IMPLEMENTATION
+
+Implement complete CRUD:
+
+Units
+Locations
+Cash Registers
+
+Create:
+
+Controller
+Service
+Repository
+DTOs
+Validation
+
+Use existing architecture standards.
+
+⸻
+
+VALIDATION RULES
+
+Codes must be unique.
+
+Names required.
+
+Prevent duplicate active codes.
+
+Parent location cannot reference itself.
+
+Cash Registers cannot belong to Warehouses.
+
+⸻
+
+SWAGGER
+
+Document every endpoint.
+
+Use existing Swagger patterns already present in the project.
+
+⸻
+
+EVENTS
+
+Emit events:
+
+unit.created
+unit.updated
+
+location.created
+location.updated
+
+cash-register.created
+cash-register.updated
+
+Use existing Event infrastructure.
+
+⸻
+
+DELIVERABLES
+
+1. Prisma schema updates.
+2. Prisma migration.
+3. DTOs.
+4. Controllers.
+5. Services.
+6. Repositories.
+7. Swagger documentation.
+8. Event integration.
+9. Audit integration.
+
+Do not implement inventory.
+
+Do not implement products.
+
+Do not implement purchases.
+
+Do not implement sales.
+
+Do not implement finance.
+
+Only complete Core Business Structure.

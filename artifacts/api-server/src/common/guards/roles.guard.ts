@@ -17,7 +17,10 @@ export class RolesGuard implements CanActivate {
     const { user } = context.switchToHttp().getRequest();
     if (!user) return false;
 
-    const userRoles: string[] = user.roles?.map((r: any) => r.name) || [];
+    // Roles come from userUnits[].role.name (RBAC model)
+    const userRoles: string[] = (user.userUnits ?? [])
+      .map((uu: any) => uu.role?.name)
+      .filter(Boolean);
     return requiredRoles.some((role) => userRoles.includes(role));
   }
 }
