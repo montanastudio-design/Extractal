@@ -72,15 +72,75 @@ export class LotsRepository {
   }
 
   /**
-   * FIFO: return available lots ordered oldest-first.
-   * Called inside transactions — pass tx to read under the same snapshot.
+   * FIFO: return available lots ordered oldest-first, with exclusive row locks.
+   *
+   * When called inside a transaction (tx provided), issues:
+   *
+   *   SELECT ... FROM lots
+   *   WHERE "variantId" = ? AND "remainingQuantity" > 0
+   *   ORDER BY "receivedAt" ASC
+   *   FOR UPDATE
+   *
+   * FOR UPDATE acquires an exclusive row-level lock on every matched lot row for the
+   * lifetime of the enclosing transaction.  A second concurrent transaction that calls
+   * findFIFOLots for the same variant will block at this statement until the first
+   * transaction commits or rolls back.  This eliminates the read-then-decrement race
+   * where two transactions could see the same lot stock and both attempt to consume it.
+   *
+   * Without FOR UPDATE the DB CHECK constraint (remainingQuantity >= 0) still prevents
+   * corruption — but it does so by failing one of the concurrent transactions with an
+   * error.  FOR UPDATE converts that failure into an orderly queue: the second consumer
+   * re-reads already-updated remainingQuantity values after the lock is released and
+   * proceeds normally if sufficient stock remains.
+   *
+   * When called outside a transaction (no tx), falls back to a plain SELECT — locks
+   * have no meaning outside a transaction scope.
+   *
+   * NOTE: Prisma's $queryRaw returns PostgreSQL NUMERIC columns as JavaScript strings
+   * (the pg driver avoids floating-point precision loss).  Callers that use
+   * lot.unitCost.toString() work correctly whether unitCost is a string or Decimal.
    */
   async findFIFOLots(variantId: string, tx?: Tx) {
-    const db = tx ?? this.prisma;
-    return db.lot.findMany({
-      where: { variantId, remainingQuantity: { gt: 0 } },
-      orderBy: { receivedAt: 'asc' },
-    });
+    if (!tx) {
+      // Outside a transaction — locks would be released immediately anyway, skip them.
+      return this.prisma.lot.findMany({
+        where: { variantId, remainingQuantity: { gt: 0 } },
+        orderBy: { receivedAt: 'asc' },
+      });
+    }
+
+    // Inside a transaction — acquire exclusive row locks on the candidate lot rows.
+    return tx.$queryRaw<Array<{
+      id: string;
+      variantId: string;
+      lotCode: string;
+      supplierReference: string | null;
+      receivedAt: Date;
+      unitCost: string;          // NUMERIC returned as string by the pg driver
+      initialQuantity: number;
+      remainingQuantity: number;
+      notes: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }>>`
+      SELECT
+        id,
+        "variantId",
+        "lotCode",
+        "supplierReference",
+        "receivedAt",
+        "unitCost",
+        "initialQuantity",
+        "remainingQuantity",
+        notes,
+        "createdAt",
+        "updatedAt"
+      FROM lots
+      WHERE "variantId" = ${variantId}
+        AND "remainingQuantity" > 0
+      ORDER BY "receivedAt" ASC
+      FOR UPDATE
+    `;
   }
 
   async create(
