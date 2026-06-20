@@ -1,2 +1,3 @@
 - [PostgreSQL CHECK + ON CONFLICT quirk](pg-check-on-conflict.md) — PG evaluates CHECK on INSERT VALUES before ON CONFLICT resolution; negative-delta upserts must use pure UPDATE instead.
 - [FOR UPDATE in Prisma $executeRaw](prisma-for-update-cast.md) — Use `id::text = ${param}` not `${param}::uuid` when PG stores UUIDs as text columns.
+- [PG sequence nextval BigInt](pg-sequence-nextval-bigint.md) — SELECT nextval(...) via Prisma $queryRaw returns JavaScript BigInt; wrap with Number() before string formatting.

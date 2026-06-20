@@ -114,9 +114,21 @@ export class TransfersRepository {
     );
   }
 
+  /**
+   * Generate the next transfer number atomically using a PostgreSQL sequence.
+   *
+   * SELECT nextval('transfer_number_seq') is a single atomic DB operation — no two
+   * concurrent callers ever receive the same value, eliminating the count()+1 race.
+   *
+   * Sequence bootstrapped by: pnpm prisma:sequences (prisma/sql/add-sequences.sql)
+   * Format: TR-YYYY-NNNNN  (e.g. TR-2026-00009)
+   */
   async generateTransferNumber(): Promise<string> {
-    const count = await this.prisma.transfer.count();
     const year = new Date().getFullYear();
-    return `TR-${year}-${String(count + 1).padStart(5, '0')}`;
+    const rows = await this.prisma.$queryRaw<[{ nextval: bigint }]>`
+      SELECT nextval('transfer_number_seq')
+    `;
+    const seq = Number(rows[0].nextval);
+    return `TR-${year}-${String(seq).padStart(5, '0')}`;
   }
 }

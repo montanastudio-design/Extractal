@@ -113,9 +113,21 @@ export class PurchasesRepository {
     });
   }
 
+  /**
+   * Generate the next purchase order number atomically using a PostgreSQL sequence.
+   *
+   * SELECT nextval('purchase_number_seq') is a single atomic DB operation — no two
+   * concurrent callers ever receive the same value, eliminating the count()+1 race.
+   *
+   * Sequence bootstrapped by: pnpm prisma:sequences (prisma/sql/add-sequences.sql)
+   * Format: PO-YYYY-NNNNN  (e.g. PO-2026-00003)
+   */
   async generatePurchaseNumber(): Promise<string> {
-    const count = await this.prisma.purchase.count();
     const year = new Date().getFullYear();
-    return `PO-${year}-${String(count + 1).padStart(5, '0')}`;
+    const rows = await this.prisma.$queryRaw<[{ nextval: bigint }]>`
+      SELECT nextval('purchase_number_seq')
+    `;
+    const seq = Number(rows[0].nextval);
+    return `PO-${year}-${String(seq).padStart(5, '0')}`;
   }
 }

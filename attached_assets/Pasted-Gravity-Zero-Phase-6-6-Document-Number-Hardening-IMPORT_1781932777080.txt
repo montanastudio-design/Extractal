@@ -1,0 +1,200 @@
+Gravity Zero — Phase 6.6 Document Number Hardening
+
+IMPORTANT:
+
+This phase is NOT about inventory.
+
+This phase is NOT about Sales or POS.
+
+This phase is a small infrastructure hardening phase before Phase 7.
+
+The inventory engine is already production-safe.
+
+The goal is to eliminate document numbering race conditions and make document generation concurrency-safe.
+
+Do NOT modify business rules.
+
+Do NOT modify inventory logic.
+
+Do NOT modify FIFO.
+
+Do NOT modify transaction flows.
+
+Only replace document numbering generation.
+
+⸻
+
+PROBLEM
+
+Current implementation:
+
+PurchasesRepository.generatePurchaseNumber()
+
+TransfersRepository.generateTransferNumber()
+
+Both use:
+
+const count = await prisma.purchase.count();
+
+or
+
+const count = await prisma.transfer.count();
+
+followed by:
+
+count + 1
+
+This creates a race condition:
+
+Request A → count = 125
+Request B → count = 125
+
+Both generate:
+
+PO-2026-00126
+
+One succeeds.
+
+One fails with UNIQUE constraint.
+
+Inventory remains correct but document creation becomes unreliable under concurrency.
+
+⸻
+
+OBJECTIVE
+
+Replace count()+1 numbering with PostgreSQL sequences.
+
+Document numbers must be generated atomically by the database.
+
+No two concurrent requests may ever receive the same number.
+
+⸻
+
+TASK 1
+
+Create PostgreSQL sequences:
+
+purchase_number_seq
+
+transfer_number_seq
+
+Create a migration for both.
+
+⸻
+
+TASK 2
+
+Refactor PurchasesRepository.generatePurchaseNumber()
+
+Use:
+
+SELECT nextval(‘purchase_number_seq’)
+
+Generate:
+
+PO-YYYY-00001
+
+PO-YYYY-00002
+
+PO-YYYY-00003
+
+etc.
+
+Formatting must remain unchanged.
+
+⸻
+
+TASK 3
+
+Refactor TransfersRepository.generateTransferNumber()
+
+Use:
+
+SELECT nextval(‘transfer_number_seq’)
+
+Generate:
+
+TR-YYYY-00001
+
+TR-YYYY-00002
+
+TR-YYYY-00003
+
+etc.
+
+Formatting must remain unchanged.
+
+⸻
+
+TASK 4
+
+Generation must happen inside the database.
+
+Do NOT use:
+
+count()
+
+findMany()
+
+aggregate()
+
+max()+1
+
+or any application-side calculation.
+
+The database must be the single source of truth.
+
+⸻
+
+TASK 5
+
+Add integration tests proving:
+
+100 concurrent purchase number requests
+produce 100 unique numbers.
+
+100 concurrent transfer number requests
+produce 100 unique numbers.
+
+No duplicates allowed.
+
+⸻
+
+TASK 6
+
+Review all future document generators.
+
+Search entire codebase for:
+
+count()+1
+
+MAX()+1
+
+aggregate()+1
+
+and report any remaining document-number race conditions.
+
+⸻
+
+SUCCESS CRITERIA
+
+After Phase 6.6:
+
+• Purchase numbers are concurrency-safe.
+• Transfer numbers are concurrency-safe.
+• No duplicate document numbers can ever be generated.
+• Database becomes the authoritative numbering source.
+• System remains fully compatible with Phase 7 Sales & POS.
+
+Provide:
+
+1. Files modified
+2. Migration created
+3. Sequence definitions
+4. Tests added
+5. Any remaining numbering risks
+
+Do not start Phase 7.
+
+Focus exclusively on document numbering hardening.

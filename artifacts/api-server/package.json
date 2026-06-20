@@ -13,6 +13,7 @@
     "prisma:studio": "prisma studio --schema prisma/schema.prisma",
     "prisma:seed": "ts-node -r tsconfig-paths/register -r reflect-metadata prisma/seed/seed.ts",
     "prisma:constraints": "psql $DATABASE_URL -f prisma/sql/add-constraints.sql",
+    "prisma:sequences": "psql $DATABASE_URL -f prisma/sql/add-sequences.sql",
     "test": "jest --runInBand",
     "test:integration": "jest --testPathPattern=integration --runInBand"
   },
