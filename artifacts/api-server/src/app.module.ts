@@ -13,6 +13,7 @@ import { SystemModule } from "./system/system.module";
 import { UnitsModule } from "./units/units.module";
 import { LocationsModule } from "./locations/locations.module";
 import { CashRegistersModule } from "./cash-registers/cash-registers.module";
+import { CategoriesModule } from "./categories/categories.module";
 import { ProductsModule } from "./products/products.module";
 import { InventoryModule } from "./inventory/inventory.module";
 import { LotsModule } from "./lots/lots.module";
@@ -49,6 +50,7 @@ import { DocumentsModule } from "./documents/documents.module";
     UnitsModule,
     LocationsModule,
     CashRegistersModule,
+    CategoriesModule,
     ProductsModule,
     InventoryModule,
     LotsModule,

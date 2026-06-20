@@ -1,0 +1,415 @@
+You are continuing an existing Gravity Zero codebase.
+
+IMPORTANT:
+
+This project already has:
+
+* NestJS architecture
+* Prisma
+* PostgreSQL
+* JWT Authentication
+* Refresh Tokens
+* RBAC
+* Audit Logs
+* Events Infrastructure
+* Swagger
+* Units
+* Locations
+* Cash Registers
+
+DO NOT regenerate architecture.
+
+DO NOT regenerate authentication.
+
+DO NOT regenerate RBAC.
+
+DO NOT regenerate logging.
+
+DO NOT regenerate events infrastructure.
+
+DO NOT regenerate Swagger configuration.
+
+DO NOT modify existing Unit, Location, CashRegister, Auth, User, Role, Permission, AuditLog, or RefreshToken implementations.
+
+Only extend the existing codebase.
+
+==================================================
+PHASE 3
+PRODUCT CATALOG FOUNDATION
+
+GOAL:
+
+Implement the complete product catalog foundation required by future Inventory, Purchasing, Transfers and Sales modules.
+
+This phase creates:
+
+* Categories
+* Products
+* Variants
+* Product Images
+* Product Prices
+
+IMPORTANT:
+
+Catalog and Inventory are separate concepts.
+
+A Product must NEVER contain stock quantities.
+
+A ProductVariant must NEVER contain inventory quantities.
+
+Inventory will be implemented in a future phase.
+
+==================================================
+CATEGORY
+
+Create Prisma model:
+
+Category
+
+Fields:
+
+id String UUID
+code String unique
+name String
+description String nullable
+
+parentCategoryId String nullable
+
+isActive Boolean default true
+
+createdAt DateTime
+updatedAt DateTime
+
+Relationships:
+
+parentCategory Category?
+childrenCategories Category[]
+
+Products[]
+
+Rules:
+
+* Categories support hierarchy.
+* Prevent circular hierarchy.
+* Parent category cannot reference itself.
+* Code must be unique.
+
+Examples:
+
+Vapes
+├ Disposable
+├ Pod Systems
+
+Accessories
+├ Rolling Papers
+├ Grinders
+
+==================================================
+PRODUCT
+
+Create Prisma model:
+
+Product
+
+Fields:
+
+id String UUID
+
+categoryId String nullable
+
+code String unique
+
+name String
+
+description String nullable
+
+brand String nullable
+
+isActive Boolean default true
+
+isSellable Boolean default true
+
+createdAt DateTime
+updatedAt DateTime
+
+Relationships:
+
+category Category?
+variants ProductVariant[]
+images ProductImage[]
+
+Rules:
+
+Product represents the commercial concept.
+
+Examples:
+
+Geek Bar Pulse
+
+Lost Mary MO20000
+
+Raw Classic
+
+Product is NOT inventory.
+
+Product is NOT stock.
+
+Product is NOT lot.
+
+==================================================
+PRODUCT VARIANT
+
+Create Prisma model:
+
+ProductVariant
+
+Fields:
+
+id String UUID
+
+productId String
+
+code String unique
+
+name String
+
+description String nullable
+
+barcode String nullable
+
+isActive Boolean default true
+
+createdAt DateTime
+updatedAt DateTime
+
+Relationships:
+
+product Product
+
+prices ProductPrice[]
+
+images ProductImage[]
+
+Rules:
+
+Variants represent commercial variations.
+
+Examples:
+
+Geek Bar Pulse
+├ Blueberry Ice
+├ Miami Mint
+├ Watermelon Ice
+
+Lost Mary
+├ Triple Berry
+├ Strawberry Banana
+
+Unlimited variants per product.
+
+==================================================
+PRODUCT IMAGE
+
+Create Prisma model:
+
+ProductImage
+
+Fields:
+
+id String UUID
+
+productId String nullable
+
+variantId String nullable
+
+url String
+
+sortOrder Int default 0
+
+createdAt DateTime
+
+Rules:
+
+Image belongs to:
+
+Product OR Variant
+
+Support multiple images.
+
+At least one of productId or variantId must exist.
+
+==================================================
+PRODUCT PRICE
+
+Create Prisma model:
+
+ProductPrice
+
+Fields:
+
+id String UUID
+
+variantId String
+
+name String
+
+minimumQuantity Int
+
+price Decimal
+
+isActive Boolean default true
+
+createdAt DateTime
+updatedAt DateTime
+
+Relationships:
+
+variant ProductVariant
+
+Rules:
+
+Support multiple sale prices.
+
+Examples:
+
+Unit Price
+minimumQuantity = 1
+
+Dozen Price
+minimumQuantity = 12
+
+Bulk Price
+minimumQuantity = 50
+
+Unlimited active prices per variant.
+
+Price > 0
+
+minimumQuantity > 0
+
+==================================================
+BUSINESS RULES
+
+Active Product
+
+Controls visibility in catalog.
+
+Sellable Product
+
+Controls sales availability.
+
+Example:
+
+isActive = true
+isSellable = false
+
+Visible internally but cannot be sold.
+
+==================================================
+IMPLEMENTATION REQUIREMENTS
+
+Use existing architecture patterns already present in the project.
+
+Implement:
+
+CategoryRepository
+CategoryService
+CategoryController
+
+ProductRepository
+ProductService
+ProductController
+
+DTOs
+
+Validation
+
+Swagger Documentation
+
+Audit Integration
+
+Event Integration
+
+==================================================
+AUDIT
+
+Generate AuditLog entries for:
+
+Create
+
+Update
+
+Activate
+
+Deactivate
+
+Delete
+
+Use existing audit infrastructure.
+
+==================================================
+EVENTS
+
+Emit events:
+
+category.created
+category.updated
+
+product.created
+product.updated
+
+variant.created
+variant.updated
+
+price.created
+price.updated
+
+Use existing EventsService infrastructure.
+
+==================================================
+VALIDATIONS
+
+Unique codes.
+
+Unique variant codes.
+
+Price > 0.
+
+Minimum quantity > 0.
+
+Variant must belong to an existing product.
+
+Price must belong to an existing variant.
+
+Parent category cannot reference itself.
+
+Prevent circular category hierarchy.
+
+==================================================
+DELIVERABLES
+
+Generate:
+
+1. Prisma schema updates.
+2. Prisma migration.
+3. DTOs.
+4. Repositories.
+5. Services.
+6. Controllers.
+7. Swagger integration.
+8. Event integration.
+9. Audit integration.
+
+DO NOT IMPLEMENT INVENTORY.
+
+DO NOT IMPLEMENT LOTS.
+
+DO NOT IMPLEMENT PURCHASES.
+
+DO NOT IMPLEMENT SALES.
+
+DO NOT IMPLEMENT FINANCE.
+
+DO NOT ADD STOCK FIELDS TO PRODUCTS OR VARIANTS.
+
+Only implement Product Catalog Foundation.
