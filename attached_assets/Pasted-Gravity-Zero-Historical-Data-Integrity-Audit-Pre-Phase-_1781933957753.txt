@@ -1,0 +1,166 @@
+Gravity Zero — Historical Data Integrity Audit (Pre-Phase 7)
+
+IMPORTANT
+
+Do NOT modify any code.
+
+Do NOT create migrations.
+
+Do NOT refactor services.
+
+Do NOT change business logic.
+
+This is an audit-only phase.
+
+Your mission is to inspect the entire codebase and identify any operation that can physically delete historical or transactional data.
+
+We want to guarantee ERP-grade auditability and traceability before Phase 7.
+
+────────────────────────────────────────
+
+AUDIT OBJECTIVES
+
+Search the entire codebase for:
+
+* delete()
+* deleteMany()
+* cascade delete
+* onDelete: Cascade
+* raw SQL DELETE
+* repository methods that remove records
+* services that remove records
+* controllers exposing DELETE endpoints
+
+Inspect:
+
+* Prisma schema
+* Repositories
+* Services
+* Controllers
+* SQL scripts
+* Migrations
+
+────────────────────────────────────────
+
+CLASSIFY EVERY DELETE
+
+For each delete operation found, classify it as:
+
+SAFE
+
+Examples:
+
+* RefreshToken cleanup
+* Temporary cache data
+* Expired sessions
+* Test data
+
+MASTER DATA
+
+Examples:
+
+* Category
+* Product
+* Variant
+* Supplier
+* Location
+
+Determine whether deletion should remain allowed or become soft-delete.
+
+HISTORICAL DATA
+
+Examples:
+
+* Purchase
+* PurchaseItem
+* Transfer
+* TransferItem
+* Lot
+* InventoryMovement
+* AuditLog
+
+These are normally immutable ERP records.
+
+Determine if any physical deletion path exists.
+
+────────────────────────────────────────
+
+REVIEW CASCADE RELATIONSHIPS
+
+Inspect every Prisma relation using:
+
+onDelete: Cascade
+
+For each cascade, report:
+
+* Parent entity
+* Child entity
+* Whether deleting the parent could destroy historical records
+* Whether the cascade is safe or dangerous
+
+Pay special attention to:
+
+* Purchases
+* Transfers
+* Lots
+* InventoryMovements
+* AuditLogs
+
+────────────────────────────────────────
+
+IMMUTABILITY REVIEW
+
+Verify whether the following entities are effectively immutable:
+
+* Purchase
+* PurchaseItem
+* Transfer
+* TransferItem
+* Lot
+* InventoryMovement
+* AuditLog
+
+Report:
+
+1. Can it be deleted?
+2. Can it be modified after creation?
+3. Can historical information be lost?
+
+────────────────────────────────────────
+
+SOFT DELETE REVIEW
+
+Inspect current usage of:
+
+* isActive
+* status flags
+* cancellation workflows
+
+Determine whether the system already follows an ERP-style strategy:
+
+* cancel instead of delete
+* deactivate instead of delete
+* reverse instead of delete
+
+────────────────────────────────────────
+
+OUTPUT REQUIRED
+
+Provide:
+
+1. All DELETE endpoints found
+2. All repository delete methods found
+3. All Prisma Cascade relationships found
+4. Historical entities at risk
+5. Recommended entities that should be immutable
+6. Recommended entities that may remain deletable
+7. Any future auditability risks
+8. Production readiness assessment
+
+Do NOT modify code.
+
+Do NOT generate patches.
+
+Do NOT implement changes.
+
+Produce an audit report only.
