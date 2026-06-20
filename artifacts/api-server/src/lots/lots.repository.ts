@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { QueryLotDto } from './dto/query-lot.dto';
 
+type Tx = Prisma.TransactionClient;
+
 @Injectable()
 export class LotsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -56,8 +58,9 @@ export class LotsRepository {
     });
   }
 
-  async findByCode(lotCode: string) {
-    return this.prisma.lot.findUnique({ where: { lotCode: lotCode.toUpperCase() } });
+  async findByCode(lotCode: string, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.lot.findUnique({ where: { lotCode: lotCode.toUpperCase() } });
   }
 
   async findByVariant(variantId: string) {
@@ -68,24 +71,32 @@ export class LotsRepository {
     });
   }
 
-  // FIFO: return available lots for this variant ordered by receivedAt ASC
-  async findFIFOLots(variantId: string) {
-    return this.prisma.lot.findMany({
+  /**
+   * FIFO: return available lots ordered oldest-first.
+   * Called inside transactions — pass tx to read under the same snapshot.
+   */
+  async findFIFOLots(variantId: string, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.lot.findMany({
       where: { variantId, remainingQuantity: { gt: 0 } },
       orderBy: { receivedAt: 'asc' },
     });
   }
 
-  async create(data: {
-    variantId: string;
-    lotCode: string;
-    supplierReference?: string;
-    receivedAt: Date;
-    unitCost: number;
-    initialQuantity: number;
-    notes?: string;
-  }) {
-    return this.prisma.lot.create({
+  async create(
+    data: {
+      variantId: string;
+      lotCode: string;
+      supplierReference?: string;
+      receivedAt: Date;
+      unitCost: number;
+      initialQuantity: number;
+      notes?: string;
+    },
+    tx?: Tx,
+  ) {
+    const db = tx ?? this.prisma;
+    return db.lot.create({
       data: {
         variantId: data.variantId,
         lotCode: data.lotCode.toUpperCase(),
@@ -102,8 +113,13 @@ export class LotsRepository {
     });
   }
 
-  async decrementRemaining(lotId: string, amount: number) {
-    return this.prisma.lot.update({
+  /**
+   * Decrement remainingQuantity. The DB CHECK constraint (remaining >= 0)
+   * is the final safety net if concurrent requests race past application validation.
+   */
+  async decrementRemaining(lotId: string, amount: number, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.lot.update({
       where: { id: lotId },
       data: { remainingQuantity: { decrement: amount } },
     });

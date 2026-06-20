@@ -3,6 +3,8 @@ import { Prisma, PurchaseStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { QueryPurchaseDto } from './dto/query-purchase.dto';
 
+type Tx = Prisma.TransactionClient;
+
 const PURCHASE_INCLUDE = {
   supplier: { select: { id: true, code: true, name: true } },
   items: {
@@ -44,16 +46,18 @@ export class PurchasesRepository {
     return { data, total, page, limit };
   }
 
-  async findById(id: string) {
-    return this.prisma.purchase.findUnique({ where: { id }, include: PURCHASE_INCLUDE });
+  async findById(id: string, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.purchase.findUnique({ where: { id }, include: PURCHASE_INCLUDE });
   }
 
   async findByNumber(purchaseNumber: string) {
     return this.prisma.purchase.findUnique({ where: { purchaseNumber }, include: PURCHASE_INCLUDE });
   }
 
-  async findItemById(itemId: string) {
-    return this.prisma.purchaseItem.findUnique({
+  async findItemById(itemId: string, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.purchaseItem.findUnique({
       where: { id: itemId },
       include: {
         purchase: true,
@@ -92,16 +96,18 @@ export class PurchasesRepository {
     });
   }
 
-  async updateStatus(id: string, status: PurchaseStatus) {
-    return this.prisma.purchase.update({
+  async updateStatus(id: string, status: PurchaseStatus, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.purchase.update({
       where: { id },
       data: { status },
       include: PURCHASE_INCLUDE,
     });
   }
 
-  async incrementItemReceived(itemId: string, quantity: number) {
-    return this.prisma.purchaseItem.update({
+  async incrementItemReceived(itemId: string, quantity: number, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.purchaseItem.update({
       where: { id: itemId },
       data: { receivedQuantity: { increment: quantity } },
     });

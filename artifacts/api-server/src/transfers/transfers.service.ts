@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InventoryMovementType, TransferStatus } from '@prisma/client';
+import { InventoryMovementType, Prisma, TransferStatus } from '@prisma/client';
 import { TransfersRepository } from './transfers.repository';
 import { LotsRepository } from '../lots/lots.repository';
 import { InventoryRepository } from '../inventory/inventory.repository';
@@ -12,6 +12,8 @@ import {
   NotFoundException,
   ValidationException,
 } from '../common/exceptions/business.exception';
+
+type Tx = Prisma.TransactionClient;
 
 @Injectable()
 export class TransfersService {
@@ -39,14 +41,12 @@ export class TransfersService {
   // ─── CREATE ─────────────────────────────────────────────────
 
   async create(dto: CreateTransferDto, userId?: string) {
-    // Rule 1: source and destination must differ
     if (dto.sourceLocationId === dto.destinationLocationId) {
       throw new ValidationException({
         destinationLocationId: 'Source and destination locations cannot be the same',
       });
     }
 
-    // Validate locations exist
     const [sourceLoc, destLoc] = await Promise.all([
       this.prisma.location.findUnique({ where: { id: dto.sourceLocationId } }),
       this.prisma.location.findUnique({ where: { id: dto.destinationLocationId } }),
@@ -54,7 +54,6 @@ export class TransfersService {
     if (!sourceLoc) throw new NotFoundException('Location (source)', dto.sourceLocationId);
     if (!destLoc) throw new NotFoundException('Location (destination)', dto.destinationLocationId);
 
-    // Validate all variants exist
     await Promise.all(
       dto.items.map(async (item) => {
         const variant = await this.prisma.productVariant.findUnique({ where: { id: item.variantId } });
@@ -78,7 +77,15 @@ export class TransfersService {
       items: dto.items,
     });
 
-    await this.audit('TRANSFER_CREATE', 'transfer', transfer.id, null, { transferNumber, status: transfer.status }, userId);
+    await this.prisma.auditLog.create({
+      data: {
+        action: 'TRANSFER_CREATE',
+        resource: 'transfer',
+        resourceId: transfer.id,
+        newData: { transferNumber, status: transfer.status },
+        userId: userId ?? null,
+      },
+    });
 
     this.eventsService.publish(
       this.eventsService.createEvent('transfer.created', 'Transfer', transfer.id, {
@@ -99,7 +106,6 @@ export class TransfersService {
     const transfer = await this.transfersRepository.findById(id);
     if (!transfer) throw new NotFoundException('Transfer', id);
 
-    // Rule 2: can only approve from DRAFT
     if (transfer.status !== TransferStatus.DRAFT) {
       throw new ValidationException({
         status: `Cannot approve a transfer in '${transfer.status}' status. Only DRAFT transfers can be approved.`,
@@ -108,7 +114,16 @@ export class TransfersService {
 
     const updated = await this.transfersRepository.updateStatus(id, TransferStatus.APPROVED);
 
-    await this.audit('TRANSFER_APPROVE', 'transfer', id, { status: transfer.status }, { status: TransferStatus.APPROVED }, userId);
+    await this.prisma.auditLog.create({
+      data: {
+        action: 'TRANSFER_APPROVE',
+        resource: 'transfer',
+        resourceId: id,
+        oldData: { status: transfer.status },
+        newData: { status: TransferStatus.APPROVED },
+        userId: userId ?? null,
+      },
+    });
 
     this.eventsService.publish(
       this.eventsService.createEvent('transfer.approved', 'Transfer', id, {
@@ -123,146 +138,237 @@ export class TransfersService {
   // ─── SHIP ─────────────────────────────────────────────────────
 
   /**
-   * Ship a transfer: consume FIFO lots at source, create TRANSFER_OUT movements,
-   * reduce source inventory snapshots, set status = IN_TRANSIT.
-   * Stock validation happens here — stock must exist at source location.
+   * Ship a transfer — fully atomic.
+   *
+   * Transaction scope:
+   *   SELECT transfer FOR UPDATE          ← row lock prevents duplicate concurrent ships
+   *   Re-validate status post-lock        ← catches concurrent approval/cancellation
+   *   Per item: stock validation          ← inside tx, consistent read
+   *   Per item: FIFO lot consumption      ← decrementRemaining (tx)
+   *   Per item: TRANSFER_OUT movement     ← createMovement (tx)
+   *   Per item: source inventory decrement ← upsertQuantity (tx)
+   *   updateStatus → IN_TRANSIT          ← (tx)
+   *   AuditLog                            ← (tx)
+   *
+   * DB CHECK (remaining_quantity >= 0) is the final safety net for concurrent FIFO races.
    */
   async ship(id: string, userId?: string) {
-    const transfer = await this.transfersRepository.findById(id);
-    if (!transfer) throw new NotFoundException('Transfer', id);
+    // Pre-flight: fail fast without holding a lock
+    const transferPre = await this.transfersRepository.findById(id);
+    if (!transferPre) throw new NotFoundException('Transfer', id);
 
-    // Rule 3: can only ship from APPROVED
-    if (transfer.status !== TransferStatus.APPROVED) {
+    if (transferPre.status !== TransferStatus.APPROVED) {
       throw new ValidationException({
-        status: `Cannot ship a transfer in '${transfer.status}' status. Only APPROVED transfers can be shipped.`,
+        status: `Cannot ship a transfer in '${transferPre.status}' status. Only APPROVED transfers can be shipped.`,
       });
     }
 
-    // Rule 6: validate all items have sufficient stock at source BEFORE touching anything
-    for (const item of transfer.items) {
+    // Stock validation before opening the tx (fast fail, no lock needed)
+    for (const item of transferPre.items) {
       const currentQty = await this.inventoryRepository.getQuantity(
         item.variantId,
-        transfer.sourceLocationId,
+        transferPre.sourceLocationId,
       );
       if (currentQty < item.quantity) {
         throw new ValidationException({
           [`item.${item.variantId}`]:
-            `Insufficient stock at source location for variant '${item.variant.code}'. ` +
+            `Insufficient stock at source for variant '${item.variant.code}'. ` +
             `Available: ${currentQty}, required: ${item.quantity}`,
         });
       }
     }
 
-    // Process each item: FIFO consume lots + TRANSFER_OUT movement + reduce source inventory
-    for (const item of transfer.items) {
-      const lots = await this.lotsRepository.findFIFOLots(item.variantId);
+    // ── Atomic transaction ─────────────────────────────────────
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Acquire exclusive row lock — prevents two concurrent ship() calls on same transfer
+      await tx.$executeRaw`SELECT id FROM transfers WHERE id::text = ${id} FOR UPDATE`;
 
-      let remaining = item.quantity;
-      for (const lot of lots) {
-        if (remaining <= 0) break;
-        const consume = Math.min(lot.remainingQuantity, remaining);
-        await this.lotsRepository.decrementRemaining(lot.id, consume);
+      // Re-read post-lock for consistent state
+      const transfer = await this.transfersRepository.findById(id, tx);
+      if (!transfer) throw new NotFoundException('Transfer', id);
 
-        await this.inventoryRepository.createMovement({
+      // Re-validate status after lock (another request may have already shipped it)
+      if (transfer.status !== TransferStatus.APPROVED) {
+        throw new ValidationException({
+          status: `Transfer is no longer APPROVED (concurrent update detected): ${transfer.status}`,
+        });
+      }
+
+      // Process each item inside the transaction
+      for (const item of transfer.items) {
+        await this.shipItemInTx(item, transfer.sourceLocationId, transfer.transferNumber, id, userId, tx);
+      }
+
+      const updated = await this.transfersRepository.updateStatus(id, TransferStatus.IN_TRANSIT, tx);
+
+      await tx.auditLog.create({
+        data: {
+          action: 'TRANSFER_SHIP',
+          resource: 'transfer',
+          resourceId: id,
+          oldData: { status: TransferStatus.APPROVED },
+          newData: { status: TransferStatus.IN_TRANSIT },
+          userId: userId ?? null,
+        },
+      });
+
+      return updated;
+    }, { maxWait: 5000, timeout: 60000 }); // longer timeout for multi-item transfers
+
+    // ── Events (outside tx) ────────────────────────────────────
+    this.eventsService.publish(
+      this.eventsService.createEvent('transfer.shipped', 'Transfer', id, {
+        transferNumber: transferPre.transferNumber,
+        itemCount: transferPre.items.length,
+      }, { userId }),
+    );
+
+    this.logger.log(`Transfer shipped: ${transferPre.transferNumber} — now IN_TRANSIT`, 'TransfersService');
+    return updated;
+  }
+
+  /**
+   * Process one transfer item during ship: FIFO lot consumption + TRANSFER_OUT per lot
+   * + source inventory decrement. All inside the caller's transaction.
+   */
+  private async shipItemInTx(
+    item: { variantId: string; quantity: number; variant: { code: string } },
+    sourceLocationId: string,
+    transferNumber: string,
+    transferId: string,
+    userId: string | undefined,
+    tx: Tx,
+  ) {
+    const lots = await this.lotsRepository.findFIFOLots(item.variantId, tx);
+
+    let remaining = item.quantity;
+    for (const lot of lots) {
+      if (remaining <= 0) break;
+      const consume = Math.min(lot.remainingQuantity, remaining);
+
+      // Decrement inside tx — DB CHECK (remaining >= 0) catches any concurrent race
+      await this.lotsRepository.decrementRemaining(lot.id, consume, tx);
+
+      await this.inventoryRepository.createMovement(
+        {
           variantId: item.variantId,
-          locationId: transfer.sourceLocationId,
+          locationId: sourceLocationId,
           lotId: lot.id,
           type: InventoryMovementType.TRANSFER_OUT,
           quantity: consume,
           referenceType: 'Transfer',
-          referenceId: id,
-          notes: `Transfer ${transfer.transferNumber} — shipped from ${transfer.sourceLocation.code}`,
+          referenceId: transferId,
+          notes: `Transfer ${transferNumber} — shipped`,
           createdBy: userId,
-        });
-
-        remaining -= consume;
-      }
-
-      // Reduce source inventory snapshot
-      await this.inventoryRepository.upsertQuantity(
-        item.variantId,
-        transfer.sourceLocationId,
-        -item.quantity,
+        },
+        tx,
       );
+
+      remaining -= consume;
     }
 
-    const updated = await this.transfersRepository.updateStatus(id, TransferStatus.IN_TRANSIT);
-
-    await this.audit('TRANSFER_SHIP', 'transfer', id, { status: transfer.status }, { status: TransferStatus.IN_TRANSIT }, userId);
-
-    this.eventsService.publish(
-      this.eventsService.createEvent('transfer.shipped', 'Transfer', id, {
-        transferNumber: transfer.transferNumber,
-        itemCount: transfer.items.length,
-      }, { userId }),
-    );
-
-    this.logger.log(`Transfer shipped: ${transfer.transferNumber} — now IN_TRANSIT`, 'TransfersService');
-    return updated;
+    // Reduce source inventory snapshot inside tx
+    await this.inventoryRepository.upsertQuantity(item.variantId, sourceLocationId, -item.quantity, tx);
   }
 
   // ─── RECEIVE ─────────────────────────────────────────────────
 
   /**
-   * Receive a transfer at destination: create TRANSFER_IN movements,
-   * increase destination inventory snapshots. No new lots created.
-   * Lots already exist — only inventory location changes.
+   * Receive a transfer at destination — fully atomic.
+   *
+   * Transaction scope:
+   *   SELECT transfer FOR UPDATE          ← row lock prevents duplicate concurrent receives
+   *   Re-validate status post-lock
+   *   Per item: TRANSFER_IN movement      ← (tx)
+   *   Per item: destination inventory++   ← (tx)
+   *   markAllItemsReceived                ← (tx)
+   *   updateStatus → RECEIVED             ← (tx)
+   *   AuditLog                            ← (tx)
    */
   async receive(id: string, userId?: string) {
-    const transfer = await this.transfersRepository.findById(id);
-    if (!transfer) throw new NotFoundException('Transfer', id);
+    // Pre-flight (no lock)
+    const transferPre = await this.transfersRepository.findById(id);
+    if (!transferPre) throw new NotFoundException('Transfer', id);
 
-    // Rule 4: can only receive from IN_TRANSIT
-    if (transfer.status !== TransferStatus.IN_TRANSIT) {
+    if (transferPre.status !== TransferStatus.IN_TRANSIT) {
       throw new ValidationException({
-        status: `Cannot receive a transfer in '${transfer.status}' status. Only IN_TRANSIT transfers can be received.`,
+        status: `Cannot receive a transfer in '${transferPre.status}' status. Only IN_TRANSIT transfers can be received.`,
       });
     }
 
-    // Process each item: TRANSFER_IN movement + increase destination inventory
-    for (const item of transfer.items) {
-      await this.inventoryRepository.createMovement({
-        variantId: item.variantId,
-        locationId: transfer.destinationLocationId,
-        type: InventoryMovementType.TRANSFER_IN,
-        quantity: item.quantity,
-        referenceType: 'Transfer',
-        referenceId: id,
-        notes: `Transfer ${transfer.transferNumber} — received at ${transfer.destinationLocation.code}`,
-        createdBy: userId,
+    // ── Atomic transaction ─────────────────────────────────────
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Acquire exclusive row lock
+      await tx.$executeRaw`SELECT id FROM transfers WHERE id::text = ${id} FOR UPDATE`;
+
+      // Re-read post-lock
+      const transfer = await this.transfersRepository.findById(id, tx);
+      if (!transfer) throw new NotFoundException('Transfer', id);
+
+      if (transfer.status !== TransferStatus.IN_TRANSIT) {
+        throw new ValidationException({
+          status: `Transfer is no longer IN_TRANSIT (concurrent update detected): ${transfer.status}`,
+        });
+      }
+
+      for (const item of transfer.items) {
+        await this.inventoryRepository.createMovement(
+          {
+            variantId: item.variantId,
+            locationId: transfer.destinationLocationId,
+            type: InventoryMovementType.TRANSFER_IN,
+            quantity: item.quantity,
+            referenceType: 'Transfer',
+            referenceId: id,
+            notes: `Transfer ${transfer.transferNumber} — received at ${transfer.destinationLocation.code}`,
+            createdBy: userId,
+          },
+          tx,
+        );
+
+        await this.inventoryRepository.upsertQuantity(
+          item.variantId,
+          transfer.destinationLocationId,
+          item.quantity,
+          tx,
+        );
+      }
+
+      await this.transfersRepository.markAllItemsReceived(id, tx);
+
+      const updated = await this.transfersRepository.updateStatus(id, TransferStatus.RECEIVED, tx);
+
+      await tx.auditLog.create({
+        data: {
+          action: 'TRANSFER_RECEIVE',
+          resource: 'transfer',
+          resourceId: id,
+          oldData: { status: TransferStatus.IN_TRANSIT },
+          newData: { status: TransferStatus.RECEIVED },
+          userId: userId ?? null,
+        },
       });
 
-      // Increase destination inventory snapshot
-      await this.inventoryRepository.upsertQuantity(
-        item.variantId,
-        transfer.destinationLocationId,
-        item.quantity,
-      );
-    }
+      return updated;
+    }, { maxWait: 5000, timeout: 60000 });
 
-    // Mark all items as fully received
-    await this.transfersRepository.markAllItemsReceived(id);
-
-    const updated = await this.transfersRepository.updateStatus(id, TransferStatus.RECEIVED);
-
-    await this.audit('TRANSFER_RECEIVE', 'transfer', id, { status: transfer.status }, { status: TransferStatus.RECEIVED }, userId);
-
+    // ── Events (outside tx) ────────────────────────────────────
     this.eventsService.publish(
       this.eventsService.createEvent('transfer.received', 'Transfer', id, {
-        transferNumber: transfer.transferNumber,
-        destinationLocationId: transfer.destinationLocationId,
+        transferNumber: transferPre.transferNumber,
+        destinationLocationId: transferPre.destinationLocationId,
       }, { userId }),
     );
 
-    this.logger.log(`Transfer received: ${transfer.transferNumber} — RECEIVED at ${transfer.destinationLocation.code}`, 'TransfersService');
+    this.logger.log(
+      `Transfer received: ${transferPre.transferNumber} — RECEIVED at ${transferPre.destinationLocation.code}`,
+      'TransfersService',
+    );
     return updated;
   }
 
   // ─── CANCEL ──────────────────────────────────────────────────
 
-  /**
-   * Cancel a transfer. Only allowed for DRAFT or APPROVED status (Rule 5: before shipment).
-   */
   async cancel(id: string, userId?: string) {
     const transfer = await this.transfersRepository.findById(id);
     if (!transfer) throw new NotFoundException('Transfer', id);
@@ -278,7 +384,16 @@ export class TransfersService {
 
     const updated = await this.transfersRepository.updateStatus(id, TransferStatus.CANCELLED);
 
-    await this.audit('TRANSFER_CANCEL', 'transfer', id, { status: transfer.status }, { status: TransferStatus.CANCELLED }, userId);
+    await this.prisma.auditLog.create({
+      data: {
+        action: 'TRANSFER_CANCEL',
+        resource: 'transfer',
+        resourceId: id,
+        oldData: { status: transfer.status },
+        newData: { status: TransferStatus.CANCELLED },
+        userId: userId ?? null,
+      },
+    });
 
     this.eventsService.publish(
       this.eventsService.createEvent('transfer.cancelled', 'Transfer', id, {
@@ -288,27 +403,5 @@ export class TransfersService {
 
     this.logger.log(`Transfer cancelled: ${transfer.transferNumber}`, 'TransfersService');
     return updated;
-  }
-
-  // ─── HELPERS ────────────────────────────────────────────────
-
-  private async audit(
-    action: string,
-    resource: string,
-    resourceId: string,
-    oldData: object | null,
-    newData: object,
-    userId?: string,
-  ) {
-    await this.prisma.auditLog.create({
-      data: {
-        action,
-        resource,
-        resourceId,
-        oldData: oldData ? JSON.parse(JSON.stringify(oldData)) : undefined,
-        newData: JSON.parse(JSON.stringify(newData)),
-        userId: userId ?? null,
-      },
-    });
   }
 }

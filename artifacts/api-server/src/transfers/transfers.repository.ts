@@ -3,6 +3,8 @@ import { Prisma, TransferStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { QueryTransferDto } from './dto/query-transfer.dto';
 
+type Tx = Prisma.TransactionClient;
+
 const TRANSFER_INCLUDE = {
   sourceLocation: {
     select: {
@@ -56,8 +58,9 @@ export class TransfersRepository {
     return { data, total, page, limit };
   }
 
-  async findById(id: string) {
-    return this.prisma.transfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
+  async findById(id: string, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.transfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
   }
 
   async create(data: {
@@ -89,19 +92,21 @@ export class TransfersRepository {
     });
   }
 
-  async updateStatus(id: string, status: TransferStatus) {
-    return this.prisma.transfer.update({
+  async updateStatus(id: string, status: TransferStatus, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    return db.transfer.update({
       where: { id },
       data: { status },
       include: TRANSFER_INCLUDE,
     });
   }
 
-  async markAllItemsReceived(transferId: string) {
-    const items = await this.prisma.transferItem.findMany({ where: { transferId } });
+  async markAllItemsReceived(transferId: string, tx?: Tx) {
+    const db = tx ?? this.prisma;
+    const items = await db.transferItem.findMany({ where: { transferId } });
     await Promise.all(
       items.map((item) =>
-        this.prisma.transferItem.update({
+        db.transferItem.update({
           where: { id: item.id },
           data: { receivedQuantity: item.quantity },
         }),

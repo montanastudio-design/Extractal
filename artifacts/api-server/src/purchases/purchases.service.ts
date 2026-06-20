@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PurchaseStatus } from '@prisma/client';
+import { Prisma, PurchaseStatus } from '@prisma/client';
 import { PurchasesRepository } from './purchases.repository';
 import { LotsService } from '../lots/lots.service';
 import { EventsService } from '../events/events.service';
@@ -38,19 +38,13 @@ export class PurchasesService {
 
   // ─── CREATE ─────────────────────────────────────────────────
 
-  /**
-   * Creates a purchase order. This DOES NOT create inventory, lots, or movements.
-   * A purchase is only an intention to buy. Inventory enters during receiving.
-   */
   async create(dto: CreatePurchaseDto, userId?: string) {
-    // Validate supplier exists and is active
     const supplier = await this.prisma.supplier.findUnique({ where: { id: dto.supplierId } });
     if (!supplier) throw new NotFoundException('Supplier', dto.supplierId);
     if (!supplier.isActive) {
       throw new ValidationException({ supplierId: 'Supplier is inactive and cannot accept new purchases' });
     }
 
-    // Validate all variants exist
     await Promise.all(
       dto.items.map(async (item) => {
         const variant = await this.prisma.productVariant.findUnique({ where: { id: item.variantId } });
@@ -134,100 +128,137 @@ export class PurchasesService {
   // ─── RECEIVE ─────────────────────────────────────────────────
 
   /**
-   * Receive stock against a purchase item.
-   * Supports partial receiving: receive 40, then 30, then 30 against an ordered qty of 100.
-   * Delegates lot creation + inventory movement to LotsService (reuses existing FIFO/inventory infra).
+   * Receive stock against a purchase item — fully atomic.
+   *
+   * Transaction scope:
+   *   SELECT purchase FOR UPDATE          ← row lock prevents duplicate concurrent receives
+   *   LotsService.receive() (tx)          ← Lot + RECEIPT movement + inventory snapshot + audit
+   *   PurchaseItem.receivedQuantity++     ← one write
+   *   Purchase status recalculation       ← read inside tx (post-lock, consistent)
+   *   Purchase status update              ← one write
+   *   AuditLog                            ← one write
+   *
+   * Pre-flight validations run before the transaction opens to fail fast
+   * without holding a row lock.
    */
   async receive(purchaseId: string, dto: ReceivePurchaseDto, userId?: string) {
-    const purchase = await this.purchasesRepository.findById(purchaseId);
-    if (!purchase) throw new NotFoundException('Purchase', purchaseId);
+    // ── Pre-flight (outside tx — no lock held) ─────────────────
+    const purchasePrecheck = await this.purchasesRepository.findById(purchaseId);
+    if (!purchasePrecheck) throw new NotFoundException('Purchase', purchaseId);
 
-    // Only APPROVED or PARTIALLY_RECEIVED purchases can be received
     if (
-      purchase.status !== PurchaseStatus.APPROVED &&
-      purchase.status !== PurchaseStatus.PARTIALLY_RECEIVED
+      purchasePrecheck.status !== PurchaseStatus.APPROVED &&
+      purchasePrecheck.status !== PurchaseStatus.PARTIALLY_RECEIVED
     ) {
       throw new ValidationException({
-        status: `Cannot receive stock for a purchase in '${purchase.status}' status. Must be APPROVED or PARTIALLY_RECEIVED.`,
+        status: `Cannot receive stock for a purchase in '${purchasePrecheck.status}' status. Must be APPROVED or PARTIALLY_RECEIVED.`,
       });
     }
 
-    // Validate the purchase item belongs to this purchase
-    const item = await this.purchasesRepository.findItemById(dto.purchaseItemId);
-    if (!item) throw new NotFoundException('PurchaseItem', dto.purchaseItemId);
-    if (item.purchaseId !== purchaseId) {
+    const itemPrecheck = await this.purchasesRepository.findItemById(dto.purchaseItemId);
+    if (!itemPrecheck) throw new NotFoundException('PurchaseItem', dto.purchaseItemId);
+    if (itemPrecheck.purchaseId !== purchaseId) {
       throw new ValidationException({ purchaseItemId: 'Purchase item does not belong to this purchase' });
     }
 
-    // Validate remaining quantity
-    const remaining = item.orderedQuantity - item.receivedQuantity;
-    if (dto.quantityReceived > remaining) {
-      throw new ValidationException({
-        quantityReceived: `Cannot receive ${dto.quantityReceived} units. Remaining to receive: ${remaining} (ordered: ${item.orderedQuantity}, already received: ${item.receivedQuantity})`,
-      });
-    }
+    // LotsService pre-flight (variant, location, lot uniqueness) — also outside tx
+    // LotsService.receive() runs these before opening its transaction.
 
-    // Delegate to LotsService — this creates Lot + InventoryMovement(RECEIPT) + updates Inventory snapshot
-    const lot = await this.lotsService.receive(
-      {
-        variantId: item.variantId,
-        locationId: dto.locationId,
-        lotCode: dto.lotCode,
-        supplierReference: dto.supplierReference,
-        receivedAt: dto.receivedDate,
-        unitCost: Number(item.unitCost),
-        quantity: dto.quantityReceived,
-        notes: dto.notes,
-      },
-      userId,
-    );
+    // ── Atomic transaction ─────────────────────────────────────
+    const { lot, updated } = await this.prisma.$transaction(async (tx) => {
+      // Acquire exclusive row lock — serializes concurrent receives for this purchase
+      await tx.$executeRaw`SELECT id FROM purchases WHERE id::text = ${purchaseId} FOR UPDATE`;
 
-    // Update receivedQuantity on the item
-    await this.purchasesRepository.incrementItemReceived(dto.purchaseItemId, dto.quantityReceived);
+      // Re-read under lock for consistent view
+      const purchase = await this.purchasesRepository.findById(purchaseId, tx);
+      if (!purchase) throw new NotFoundException('Purchase', purchaseId);
 
-    // Recalculate purchase status
-    const freshPurchase = await this.purchasesRepository.findById(purchaseId);
-    const allReceived = freshPurchase!.items.every(
-      (i) => i.receivedQuantity >= i.orderedQuantity,
-    );
-    const anyReceived = freshPurchase!.items.some((i) => i.receivedQuantity > 0);
+      // Re-validate status post-lock (another request may have changed it)
+      if (
+        purchase.status !== PurchaseStatus.APPROVED &&
+        purchase.status !== PurchaseStatus.PARTIALLY_RECEIVED
+      ) {
+        throw new ValidationException({
+          status: `Purchase is no longer in a receivable status (concurrent update detected): ${purchase.status}`,
+        });
+      }
 
-    const newStatus = allReceived
-      ? PurchaseStatus.RECEIVED
-      : anyReceived
-        ? PurchaseStatus.PARTIALLY_RECEIVED
-        : PurchaseStatus.APPROVED;
+      // Re-read item post-lock for consistent remaining qty
+      const item = await this.purchasesRepository.findItemById(dto.purchaseItemId, tx);
+      if (!item) throw new NotFoundException('PurchaseItem', dto.purchaseItemId);
 
-    const updated = await this.purchasesRepository.updateStatus(purchaseId, newStatus);
+      const remaining = item.orderedQuantity - item.receivedQuantity;
+      if (dto.quantityReceived > remaining) {
+        throw new ValidationException({
+          quantityReceived: `Cannot receive ${dto.quantityReceived} units. Remaining: ${remaining} (ordered: ${item.orderedQuantity}, received: ${item.receivedQuantity})`,
+        });
+      }
 
-    await this.prisma.auditLog.create({
-      data: {
-        action: 'RECEIVE',
-        resource: 'purchase',
-        resourceId: purchaseId,
-        newData: {
-          purchaseItemId: dto.purchaseItemId,
-          quantityReceived: dto.quantityReceived,
-          lotCode: lot.lotCode,
-          lotId: lot.id,
-          newStatus,
+      // Create lot + movement + inventory snapshot inside the same tx
+      const lot = await this.lotsService.receive(
+        {
+          variantId: item.variantId,
+          locationId: dto.locationId,
+          lotCode: dto.lotCode,
+          supplierReference: dto.supplierReference,
+          receivedAt: dto.receivedDate,
+          unitCost: Number(item.unitCost),
+          quantity: dto.quantityReceived,
+          notes: dto.notes,
         },
-        userId: userId ?? null,
-      },
-    });
+        userId,
+        tx, // ← compose into outer transaction
+      );
 
+      await this.purchasesRepository.incrementItemReceived(dto.purchaseItemId, dto.quantityReceived, tx);
+
+      // Recalculate status from the post-increment view
+      const freshPurchase = await this.purchasesRepository.findById(purchaseId, tx);
+      const allReceived = freshPurchase!.items.every(
+        (i) => i.receivedQuantity >= i.orderedQuantity,
+      );
+      const anyReceived = freshPurchase!.items.some((i) => i.receivedQuantity > 0);
+
+      const newStatus = allReceived
+        ? PurchaseStatus.RECEIVED
+        : anyReceived
+          ? PurchaseStatus.PARTIALLY_RECEIVED
+          : PurchaseStatus.APPROVED;
+
+      const updated = await this.purchasesRepository.updateStatus(purchaseId, newStatus, tx);
+
+      await tx.auditLog.create({
+        data: {
+          action: 'RECEIVE',
+          resource: 'purchase',
+          resourceId: purchaseId,
+          newData: {
+            purchaseItemId: dto.purchaseItemId,
+            quantityReceived: dto.quantityReceived,
+            lotCode: lot.lotCode,
+            lotId: lot.id,
+            newStatus,
+          },
+          userId: userId ?? null,
+        },
+      });
+
+      return { lot, updated };
+    }, { maxWait: 5000, timeout: 30000 });
+
+    // ── Events (outside tx) ────────────────────────────────────
     this.eventsService.publish(
       this.eventsService.createEvent('purchase.received', 'Purchase', purchaseId, {
-        purchaseNumber: purchase.purchaseNumber,
+        purchaseNumber: purchasePrecheck.purchaseNumber,
         purchaseItemId: dto.purchaseItemId,
         quantityReceived: dto.quantityReceived,
         lotCode: lot.lotCode,
-        newStatus,
+        newStatus: updated.status,
       }, { userId }),
     );
 
     this.logger.log(
-      `Purchase ${purchase.purchaseNumber}: received ${dto.quantityReceived} units → Lot ${lot.lotCode} — status: ${newStatus}`,
+      `Purchase ${purchasePrecheck.purchaseNumber}: received ${dto.quantityReceived} units → Lot ${lot.lotCode} — status: ${updated.status}`,
       'PurchasesService',
     );
 
@@ -236,10 +267,6 @@ export class PurchasesService {
 
   // ─── CANCEL ──────────────────────────────────────────────────
 
-  /**
-   * Cancel a purchase. Only allowed for DRAFT or APPROVED status.
-   * Cannot cancel once any inventory has been received.
-   */
   async cancel(id: string, userId?: string) {
     const purchase = await this.purchasesRepository.findById(id);
     if (!purchase) throw new NotFoundException('Purchase', id);
@@ -253,7 +280,6 @@ export class PurchasesService {
       });
     }
 
-    // Safety check: ensure no items have been received
     const anyReceived = purchase.items.some((i) => i.receivedQuantity > 0);
     if (anyReceived) {
       throw new ConflictException(

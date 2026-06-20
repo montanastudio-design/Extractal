@@ -1,0 +1,276 @@
+Gravity Zero — Phase 6.5 Transaction Hardening
+
+You are working on Gravity Zero (NestJS + Prisma + PostgreSQL).
+
+IMPORTANT:
+
+This phase is NOT about adding new business functionality.
+
+This phase is ONLY about hardening data integrity, transaction safety, concurrency protection, and inventory consistency.
+
+The business logic is already correct.
+
+Do NOT redesign workflows.
+
+Do NOT change domain rules.
+
+Do NOT add new business features.
+
+Your mission is to make the existing inventory engine production-safe.
+
+⸻
+
+OBJECTIVES
+
+Implement transaction safety across all inventory-critical operations.
+
+Prevent partial writes.
+
+Prevent inventory corruption.
+
+Prevent FIFO race conditions.
+
+Prevent duplicate transfer/purchase execution under concurrent requests.
+
+Guarantee atomicity of inventory operations.
+
+⸻
+
+PHASE 6.5 TASKS
+
+TASK 1 — Prisma Transactions
+
+Wrap the following service methods inside Prisma interactive transactions:
+
+LotsService
+
+receive()
+
+Atomic scope must include:
+
+* Lot creation
+* InventoryMovement creation
+* Inventory snapshot update
+* AuditLog creation
+
+All succeed or all rollback.
+
+⸻
+
+PurchasesService
+
+receive()
+
+Atomic scope must include:
+
+* LotsService.receive()
+* PurchaseItem.receivedQuantity update
+* Purchase status recalculation
+* Purchase status update
+* AuditLog creation
+
+If any step fails, everything must rollback.
+
+Refactor LotsService.receive() to accept an optional Prisma.TransactionClient.
+
+⸻
+
+TransfersService
+
+ship()
+
+Atomic scope must include:
+
+* FIFO lot consumption
+* TRANSFER_OUT movements
+* Source inventory snapshot updates
+* Transfer status update
+* AuditLog creation
+
+No partial shipment can exist.
+
+⸻
+
+TransfersService
+
+receive()
+
+Atomic scope must include:
+
+* TRANSFER_IN movements
+* Destination inventory updates
+* markAllItemsReceived()
+* Transfer status update
+* AuditLog creation
+
+No partial receiving can exist.
+
+⸻
+
+InventoryService
+
+adjustNegative()
+
+registerDamage()
+
+Atomic scope must include:
+
+* FIFO consumption
+* Inventory movements
+* Inventory snapshot updates
+* AuditLog creation
+
+No lot may be consumed without corresponding movement records.
+
+⸻
+
+InventoryService
+
+adjustPositive()
+
+Wrap movement creation + inventory update + audit in a single transaction.
+
+⸻
+
+TASK 2 — Repository Transaction Support
+
+Refactor repositories to accept:
+
+tx?: Prisma.TransactionClient
+
+Pattern:
+
+const db = tx ?? this.prisma;
+
+Use db instead of this.prisma inside repositories.
+
+Apply this pattern to:
+
+* InventoryRepository
+* LotsRepository
+* PurchasesRepository
+* TransfersRepository
+
+and any repository used inside transaction scopes.
+
+⸻
+
+TASK 3 — Atomic Inventory Upsert
+
+Current implementation uses:
+
+find()
+if exists update()
+else create()
+
+This creates race conditions.
+
+Replace with a true atomic Prisma upsert.
+
+InventoryRepository.upsertQuantity()
+
+must become a single database operation.
+
+Requirements:
+
+* no find-before-create
+* no TOCTOU race
+* no Math.max() silent clamping
+
+Throw validation errors instead of silently correcting invalid state.
+
+⸻
+
+TASK 4 — Database Integrity Constraints
+
+Add Prisma migrations that enforce:
+
+Inventory.quantity >= 0
+
+Lot.remainingQuantity >= 0
+
+Implement PostgreSQL CHECK constraints.
+
+Goal:
+
+Database must reject impossible inventory states.
+
+⸻
+
+TASK 5 — Concurrency Protection
+
+Protect status transitions against duplicate execution.
+
+Target methods:
+
+* TransfersService.ship()
+* TransfersService.receive()
+* PurchasesService.receive()
+
+Implement row locking using PostgreSQL locking mechanisms.
+
+Suggested:
+
+SELECT … FOR UPDATE
+
+inside transaction scope.
+
+Goal:
+
+Two simultaneous requests must never process the same transfer or purchase twice.
+
+⸻
+
+TASK 6 — FIFO Safety
+
+Review all FIFO consumption paths:
+
+* Transfer shipment
+* Damage
+* Negative adjustment
+
+Guarantee that concurrent consumption cannot create negative lot balances.
+
+The database and transaction strategy must guarantee consistency.
+
+⸻
+
+TASK 7 — Testing
+
+Add integration tests covering:
+
+1. Failed shipment rolls back everything
+2. Failed transfer receive rolls back everything
+3. Failed purchase receive rolls back everything
+4. Failed lot receive rolls back everything
+5. Concurrent ship requests cannot double-consume inventory
+6. Concurrent purchase receive requests cannot double-receive inventory
+7. Inventory snapshot always matches movements after rollback
+8. Lot remaining quantity never becomes negative
+
+⸻
+
+SUCCESS CRITERIA
+
+After Phase 6.5:
+
+* No inventory operation can partially commit.
+* No transfer can be processed twice.
+* No purchase receive can be processed twice.
+* FIFO remains consistent under concurrent access.
+* Inventory snapshot and movement ledger never diverge.
+* Database rejects negative inventory states.
+* System is ready for Phase 7 Sales & POS.
+
+Provide:
+
+1. Files modified
+2. Architectural changes made
+3. New migrations created
+4. Test coverage added
+5. Remaining risks (if any)
+
+Do not start Phase 7.
+Do not add Sales.
+Do not add POS.
+Focus exclusively on transaction hardening and concurrency safety.

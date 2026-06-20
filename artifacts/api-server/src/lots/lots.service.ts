@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InventoryMovementType } from '@prisma/client';
+import { InventoryMovementType, Prisma } from '@prisma/client';
 import { LotsRepository } from './lots.repository';
 import { InventoryRepository } from '../inventory/inventory.repository';
 import { EventsService } from '../events/events.service';
@@ -10,8 +10,9 @@ import { LoggingService } from '../logging/logging.service';
 import {
   NotFoundException,
   ConflictException,
-  ValidationException,
 } from '../common/exceptions/business.exception';
+
+type Tx = Prisma.TransactionClient;
 
 @Injectable()
 export class LotsService {
@@ -38,61 +39,76 @@ export class LotsService {
   }
 
   /**
-   * Receive inventory: create Lot + InventoryMovement(RECEIPT) + update Inventory snapshot.
-   * This is the only way new inventory enters the system.
+   * Receive inventory atomically: Lot + InventoryMovement(RECEIPT) + Inventory snapshot + AuditLog.
+   *
+   * When called standalone (from the HTTP controller) it opens its own Prisma transaction.
+   * When composed by PurchasesService.receive(), the caller passes an active tx so all writes
+   * join the same atomic unit — if any step of the purchase receive fails, the lot rolls back too.
+   *
+   * Pre-flight validations (variant, location, lot code uniqueness) run BEFORE the transaction
+   * opens so we fail fast without acquiring locks on valid-but-wrong input.
    */
-  async receive(dto: ReceiveLotDto, userId?: string) {
-    // Validate variant exists
+  async receive(dto: ReceiveLotDto, userId?: string, externalTx?: Tx) {
+    // ── Pre-flight (outside tx — fast fail, no locks held) ───────
     const variant = await this.prisma.productVariant.findUnique({ where: { id: dto.variantId } });
     if (!variant) throw new NotFoundException('ProductVariant', dto.variantId);
 
-    // Validate location exists
     const location = await this.prisma.location.findUnique({ where: { id: dto.locationId } });
     if (!location) throw new NotFoundException('Location', dto.locationId);
 
-    // Ensure lot code is unique
-    const existing = await this.lotsRepository.findByCode(dto.lotCode);
-    if (existing) {
+    const existingLot = await this.lotsRepository.findByCode(dto.lotCode);
+    if (existingLot) {
       throw new ConflictException(`Lot with code '${dto.lotCode.toUpperCase()}' already exists`);
     }
 
-    // Create lot
-    const lot = await this.lotsRepository.create({
-      variantId: dto.variantId,
-      lotCode: dto.lotCode,
-      supplierReference: dto.supplierReference,
-      receivedAt: new Date(dto.receivedAt),
-      unitCost: dto.unitCost,
-      initialQuantity: dto.quantity,
-      notes: dto.notes,
-    });
+    // ── Atomic write scope ────────────────────────────────────────
+    const execute = async (tx: Tx) => {
+      const lot = await this.lotsRepository.create(
+        {
+          variantId: dto.variantId,
+          lotCode: dto.lotCode,
+          supplierReference: dto.supplierReference,
+          receivedAt: new Date(dto.receivedAt),
+          unitCost: dto.unitCost,
+          initialQuantity: dto.quantity,
+          notes: dto.notes,
+        },
+        tx,
+      );
 
-    // Create RECEIPT movement (one per lot received)
-    await this.inventoryRepository.createMovement({
-      variantId: dto.variantId,
-      locationId: dto.locationId,
-      lotId: lot.id,
-      type: InventoryMovementType.RECEIPT,
-      quantity: dto.quantity,
-      notes: dto.notes,
-      createdBy: userId,
-    });
+      await this.inventoryRepository.createMovement(
+        {
+          variantId: dto.variantId,
+          locationId: dto.locationId,
+          lotId: lot.id,
+          type: InventoryMovementType.RECEIPT,
+          quantity: dto.quantity,
+          notes: dto.notes,
+          createdBy: userId,
+        },
+        tx,
+      );
 
-    // Update inventory snapshot
-    await this.inventoryRepository.upsertQuantity(dto.variantId, dto.locationId, dto.quantity);
+      await this.inventoryRepository.upsertQuantity(dto.variantId, dto.locationId, dto.quantity, tx);
 
-    // Audit
-    await this.prisma.auditLog.create({
-      data: {
-        action: 'RECEIVE',
-        resource: 'lot',
-        resourceId: lot.id,
-        newData: JSON.parse(JSON.stringify(lot)),
-        userId: userId ?? null,
-      },
-    });
+      await tx.auditLog.create({
+        data: {
+          action: 'RECEIVE',
+          resource: 'lot',
+          resourceId: lot.id,
+          newData: { lotCode: lot.lotCode, variantId: lot.variantId, quantity: dto.quantity, locationId: dto.locationId },
+          userId: userId ?? null,
+        },
+      });
 
-    // Event
+      return lot;
+    };
+
+    const lot = externalTx
+      ? await execute(externalTx)
+      : await this.prisma.$transaction(execute, { timeout: 15000 });
+
+    // ── Domain events (outside tx — side effects, non-critical) ──
     this.eventsService.publish(
       this.eventsService.createEvent('lot.created', 'Lot', lot.id, {
         lotCode: lot.lotCode,
@@ -103,7 +119,6 @@ export class LotsService {
       }, { userId }),
     );
 
-    // inventory.received event
     this.eventsService.publish(
       this.eventsService.createEvent('inventory.received', 'Inventory', lot.id, {
         variantId: dto.variantId,

@@ -1,2 +1,2 @@
-- [Gravity Zero Architecture](gravity-zero-arch.md) — NestJS backend, React/Vite frontend, Phase 1 complete with RBAC + JWT + 20+ module stubs
-- [NestJS Import Quirks](nestjs-import-quirks.md) — Known import issues with compression and jsonwebtoken in this project
+- [PostgreSQL CHECK + ON CONFLICT quirk](pg-check-on-conflict.md) — PG evaluates CHECK on INSERT VALUES before ON CONFLICT resolution; negative-delta upserts must use pure UPDATE instead.
+- [FOR UPDATE in Prisma $executeRaw](prisma-for-update-cast.md) — Use `id::text = ${param}` not `${param}::uuid` when PG stores UUIDs as text columns.
