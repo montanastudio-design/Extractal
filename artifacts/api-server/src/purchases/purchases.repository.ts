@@ -1,11 +1,115 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma, PurchaseStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { QueryPurchaseDto } from './dto/query-purchase.dto';
 
-/**
- * PurchasesRepository — Phase 2 Implementation
- * This module is scaffolded and ready for business logic in Phase 2.
- */
+const PURCHASE_INCLUDE = {
+  supplier: { select: { id: true, code: true, name: true } },
+  items: {
+    include: {
+      variant: {
+        select: {
+          id: true, code: true, name: true,
+          product: { select: { id: true, code: true, name: true } },
+        },
+      },
+    },
+  },
+};
+
 @Injectable()
 export class PurchasesRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  async findAll(query: QueryPurchaseDto) {
+    const { supplierId, status, page = 1, limit = 20 } = query;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.PurchaseWhereInput = {
+      ...(supplierId ? { supplierId } : {}),
+      ...(status ? { status } : {}),
+    };
+
+    const [data, total] = await Promise.all([
+      this.prisma.purchase.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { purchaseDate: 'desc' },
+        include: PURCHASE_INCLUDE,
+      }),
+      this.prisma.purchase.count({ where }),
+    ]);
+
+    return { data, total, page, limit };
+  }
+
+  async findById(id: string) {
+    return this.prisma.purchase.findUnique({ where: { id }, include: PURCHASE_INCLUDE });
+  }
+
+  async findByNumber(purchaseNumber: string) {
+    return this.prisma.purchase.findUnique({ where: { purchaseNumber }, include: PURCHASE_INCLUDE });
+  }
+
+  async findItemById(itemId: string) {
+    return this.prisma.purchaseItem.findUnique({
+      where: { id: itemId },
+      include: {
+        purchase: true,
+        variant: { select: { id: true, code: true, name: true } },
+      },
+    });
+  }
+
+  async create(data: {
+    purchaseNumber: string;
+    supplierId: string;
+    purchaseDate: Date;
+    expectedDate?: Date;
+    notes?: string;
+    createdBy?: string;
+    items: Array<{ variantId: string; orderedQuantity: number; unitCost: number; notes?: string }>;
+  }) {
+    return this.prisma.purchase.create({
+      data: {
+        purchaseNumber: data.purchaseNumber,
+        supplierId: data.supplierId,
+        purchaseDate: data.purchaseDate,
+        expectedDate: data.expectedDate,
+        notes: data.notes,
+        createdBy: data.createdBy,
+        items: {
+          create: data.items.map((item) => ({
+            variantId: item.variantId,
+            orderedQuantity: item.orderedQuantity,
+            unitCost: item.unitCost,
+            notes: item.notes,
+          })),
+        },
+      },
+      include: PURCHASE_INCLUDE,
+    });
+  }
+
+  async updateStatus(id: string, status: PurchaseStatus) {
+    return this.prisma.purchase.update({
+      where: { id },
+      data: { status },
+      include: PURCHASE_INCLUDE,
+    });
+  }
+
+  async incrementItemReceived(itemId: string, quantity: number) {
+    return this.prisma.purchaseItem.update({
+      where: { id: itemId },
+      data: { receivedQuantity: { increment: quantity } },
+    });
+  }
+
+  async generatePurchaseNumber(): Promise<string> {
+    const count = await this.prisma.purchase.count();
+    const year = new Date().getFullYear();
+    return `PO-${year}-${String(count + 1).padStart(5, '0')}`;
+  }
 }

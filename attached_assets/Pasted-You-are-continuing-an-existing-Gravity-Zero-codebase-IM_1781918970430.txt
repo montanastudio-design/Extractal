@@ -1,0 +1,359 @@
+You are continuing an existing Gravity Zero codebase.
+
+IMPORTANT:
+
+The project already contains:
+
+* NestJS
+* Prisma
+* PostgreSQL
+* JWT Authentication
+* RBAC
+* Audit Logs
+* Events Infrastructure
+* Swagger
+* Units
+* Locations
+* Cash Registers
+* Categories
+* Products
+* ProductVariants
+* ProductImages
+* ProductPrices
+* Lots
+* Inventory
+* InventoryMovements
+* FIFO Consumption Engine
+
+DO NOT regenerate architecture.
+
+DO NOT regenerate authentication.
+
+DO NOT regenerate RBAC.
+
+DO NOT regenerate logging.
+
+DO NOT regenerate events.
+
+DO NOT regenerate inventory.
+
+DO NOT modify existing inventory behavior.
+
+Only extend the existing codebase.
+
+==================================================
+PHASE 5
+SUPPLIERS + PURCHASES
+
+GOAL
+
+Implement the complete purchasing foundation.
+
+Purchases must become the official way inventory enters the system.
+
+Inventory must continue using:
+
+* Lots
+* FIFO
+* Inventory Movements
+
+Purchases must integrate with those modules.
+
+==================================================
+SUPPLIER
+
+Create Prisma model:
+
+Supplier
+
+Fields:
+
+id UUID
+
+code String unique
+
+name String
+
+businessName String nullable
+
+taxId String nullable
+
+email String nullable
+
+phone String nullable
+
+address String nullable
+
+contactPerson String nullable
+
+notes String nullable
+
+isActive Boolean
+
+createdAt
+
+updatedAt
+
+Rules:
+
+code unique
+
+soft deactivate allowed
+
+never physically delete suppliers with purchases
+
+==================================================
+PURCHASE STATUS
+
+Create enum:
+
+PurchaseStatus
+
+DRAFT
+
+APPROVED
+
+PARTIALLY_RECEIVED
+
+RECEIVED
+
+CANCELLED
+
+==================================================
+PURCHASE
+
+Create Prisma model:
+
+Purchase
+
+Fields:
+
+id UUID
+
+purchaseNumber String unique
+
+supplierId String
+
+status PurchaseStatus
+
+purchaseDate DateTime
+
+expectedDate DateTime nullable
+
+notes String nullable
+
+createdBy String nullable
+
+createdAt
+
+updatedAt
+
+Relationships:
+
+supplier
+
+items
+
+==================================================
+PURCHASE ITEM
+
+Create Prisma model:
+
+PurchaseItem
+
+Fields:
+
+id UUID
+
+purchaseId
+
+variantId
+
+orderedQuantity Integer
+
+receivedQuantity Integer
+
+unitCost Decimal(12,4)
+
+notes nullable
+
+createdAt
+
+updatedAt
+
+Rules:
+
+orderedQuantity > 0
+
+receivedQuantity >= 0
+
+unitCost > 0
+
+==================================================
+IMPORTANT BUSINESS RULE
+
+Creating a Purchase DOES NOT create inventory.
+
+Creating a Purchase DOES NOT create lots.
+
+Creating a Purchase DOES NOT create movements.
+
+Purchase only represents intention to buy.
+
+Inventory only enters during receiving.
+
+==================================================
+PURCHASE RECEIVING
+
+Implement receiving workflow.
+
+Endpoint example:
+
+POST /purchases/:id/receive
+
+Input:
+
+purchaseItemId
+
+locationId
+
+quantityReceived
+
+lotCode
+
+supplierReference optional
+
+receivedDate
+
+==================================================
+WHEN RECEIVING
+
+System must:
+
+1. Validate remaining quantity.
+2. Increase PurchaseItem.receivedQuantity.
+3. Create Lot.
+4. Create InventoryMovement(RECEIPT).
+5. Update Inventory snapshot.
+6. Use existing inventory infrastructure.
+
+DO NOT duplicate inventory logic.
+
+Reuse LotsService and Inventory services.
+
+==================================================
+PARTIAL RECEIVING
+
+Must support:
+
+Ordered = 100
+
+Receive = 40
+
+Receive = 30
+
+Receive = 30
+
+Status flow:
+
+APPROVED
+→ PARTIALLY_RECEIVED
+→ RECEIVED
+
+==================================================
+PURCHASE CANCELLATION
+
+Allowed only if:
+
+Status = DRAFT
+
+or
+
+Status = APPROVED
+
+Not allowed if inventory was already received.
+
+==================================================
+AUDIT
+
+Audit:
+
+Supplier creation
+
+Purchase creation
+
+Purchase approval
+
+Purchase receiving
+
+Purchase cancellation
+
+Use existing AuditLog infrastructure.
+
+==================================================
+EVENTS
+
+Emit:
+
+supplier.created
+
+purchase.created
+
+purchase.approved
+
+purchase.received
+
+purchase.cancelled
+
+Use existing EventsService.
+
+==================================================
+SWAGGER
+
+Generate:
+
+Controllers
+
+DTOs
+
+Responses
+
+Validation
+
+Examples
+
+==================================================
+VALIDATIONS
+
+No receiving more than ordered.
+
+No receiving cancelled purchases.
+
+No negative quantities.
+
+No zero quantities.
+
+No deletion of purchases.
+
+No deletion of purchase items.
+
+==================================================
+DELIVERABLES
+
+Generate:
+
+1. Prisma schema updates.
+2. Prisma migration.
+3. DTOs.
+4. Repositories.
+5. Services.
+6. Controllers.
+7. Swagger integration.
+8. Audit integration.
+9. Event integration.
+
+Use the existing architecture.
+
+Integrate with Lots and Inventory modules already implemented.
+
+Do not modify FIFO logic.

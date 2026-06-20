@@ -4,6 +4,7 @@
 // Phase 2: Core Business Structure (Units, Locations, CashRegisters)
 // Phase 3: Product Catalog Foundation (Categories, Products, Variants, Images, Prices)
 // Phase 4: Inventory + Lot Tracking Foundation
+// Phase 5: Suppliers + Purchases
 // ============================================================
 
 generator client {
@@ -33,6 +34,14 @@ enum UnitStatus {
 enum CashRegisterStatus {
   ACTIVE
   INACTIVE
+}
+
+enum PurchaseStatus {
+  DRAFT
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
 }
 
 enum InventoryMovementType {
@@ -299,6 +308,9 @@ model ProductVariant {
   inventory          Inventory[]
   inventoryMovements InventoryMovement[]
 
+  // Phase 5 back-relations
+  purchaseItems PurchaseItem[]
+
   @@index([productId])
   @@index([isActive])
   @@index([barcode])
@@ -385,6 +397,79 @@ model Inventory {
   @@index([variantId])
   @@index([locationId])
   @@map("inventory")
+}
+
+// ============================================================
+// PHASE 5 — SUPPLIERS + PURCHASES
+// ============================================================
+
+// Supplier = a vendor from whom inventory is purchased.
+// Soft-deactivate only. Never physically delete suppliers with purchases.
+model Supplier {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  name          String
+  businessName  String?
+  taxId         String?
+  email         String?
+  phone         String?
+  address       String?
+  contactPerson String?
+  notes         String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  purchases Purchase[]
+
+  @@index([isActive])
+  @@index([code])
+  @@map("suppliers")
+}
+
+// Purchase = intention to buy. Creating a purchase DOES NOT create inventory.
+// Inventory only enters the system during receiving (POST /purchases/:id/receive).
+model Purchase {
+  id             String         @id @default(uuid())
+  purchaseNumber String         @unique
+  supplierId     String
+  status         PurchaseStatus @default(DRAFT)
+  purchaseDate   DateTime
+  expectedDate   DateTime?
+  notes          String?
+  createdBy      String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  supplier Supplier       @relation(fields: [supplierId], references: [id])
+  items    PurchaseItem[]
+
+  @@index([supplierId])
+  @@index([status])
+  @@index([purchaseDate])
+  @@map("purchases")
+}
+
+// PurchaseItem = one line in a purchase order.
+// receivedQuantity is incremented incrementally (partial receiving).
+// Never deleted — purchases are immutable once created.
+model PurchaseItem {
+  id               String   @id @default(uuid())
+  purchaseId       String
+  variantId        String
+  orderedQuantity  Int
+  receivedQuantity Int      @default(0)
+  unitCost         Decimal  @db.Decimal(12, 4)
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  purchase Purchase        @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  variant  ProductVariant  @relation(fields: [variantId], references: [id])
+
+  @@index([purchaseId])
+  @@index([variantId])
+  @@map("purchase_items")
 }
 
 // InventoryMovement = immutable audit trail of every stock change.
