@@ -1,0 +1,239 @@
+You are continuing the implementation of Gravity Zero ERP.
+
+IMPORTANT ARCHITECTURAL RULES
+
+* Do NOT modify existing modules unless required for integration.
+* Reuse existing Inventory, Lots and InventoryMovement infrastructure.
+* Do NOT create a second inventory engine.
+* Follow existing patterns used in Units, Products, Lots and Purchases modules.
+* Maintain clean architecture:
+    Controller → Service → Repository → Prisma.
+* Add Swagger documentation.
+* Add audit logging.
+* Add domain events.
+* Use Prisma and NestJS conventions already present in the project.
+
+============================================================
+PHASE 6 — TRANSFERS FOUNDATION
+
+GOAL
+
+Move inventory between locations while preserving complete inventory traceability.
+
+Inventory must leave one location and arrive at another location.
+
+The system must create InventoryMovement records and update Inventory snapshots.
+
+============================================================
+ENUM
+
+Create:
+
+enum TransferStatus {
+DRAFT
+APPROVED
+IN_TRANSIT
+RECEIVED
+CANCELLED
+}
+
+============================================================
+PRISMA MODELS
+
+Transfer
+
+* id
+* transferNumber (unique)
+* sourceLocationId
+* destinationLocationId
+* status
+* transferDate
+* notes
+* createdBy
+* createdAt
+* updatedAt
+
+Relations:
+
+* sourceLocation
+* destinationLocation
+* items
+
+TransferItem
+
+* id
+* transferId
+* variantId
+* quantity
+* receivedQuantity
+* notes
+* createdAt
+* updatedAt
+
+Relations:
+
+* transfer
+* variant
+
+============================================================
+BUSINESS RULES
+
+Rule 1
+
+Source and destination locations cannot be the same.
+
+Rule 2
+
+Transfer can only be approved from DRAFT status.
+
+Rule 3
+
+Transfer can only be shipped from APPROVED status.
+
+Rule 4
+
+Transfer can only be received from IN_TRANSIT status.
+
+Rule 5
+
+Transfer can be cancelled only before shipment.
+
+Rule 6
+
+Inventory validation occurs during shipment.
+
+If source location stock is insufficient:
+
+throw ValidationException.
+
+============================================================
+TRANSFER FLOW
+
+DRAFT
+↓
+APPROVED
+↓
+IN_TRANSIT
+↓
+RECEIVED
+
+Alternative:
+
+DRAFT
+↓
+APPROVED
+↓
+CANCELLED
+
+============================================================
+SHIPMENT
+
+When shipping:
+
+POST /transfers/:id/ship
+
+For every item:
+
+1. Validate stock exists at source location.
+2. Consume inventory using FIFO lots.
+
+Reuse existing lot infrastructure.
+
+3. Create InventoryMovement:
+
+type = TRANSFER_OUT
+
+4. Reduce source Inventory snapshot.
+5. Transfer status becomes:
+
+IN_TRANSIT
+
+============================================================
+RECEIVING
+
+When receiving:
+
+POST /transfers/:id/receive
+
+For every item:
+
+1. Create InventoryMovement:
+
+type = TRANSFER_IN
+
+2. Increase destination Inventory snapshot.
+3. Update receivedQuantity.
+4. If all quantities received:
+
+status = RECEIVED
+
+============================================================
+IMPORTANT
+
+Do NOT create new Lots when receiving a transfer.
+
+Lots already exist.
+
+Transfer only changes inventory location.
+
+============================================================
+MODULES TO CREATE
+
+transfers/
+
+* transfers.module.ts
+* transfers.controller.ts
+* transfers.service.ts
+* transfers.repository.ts
+
+DTOs
+
+* create-transfer.dto.ts
+* approve-transfer.dto.ts
+* ship-transfer.dto.ts
+* receive-transfer.dto.ts
+* query-transfer.dto.ts
+
+============================================================
+SWAGGER
+
+Document all endpoints.
+
+============================================================
+AUDIT
+
+Create audit logs for:
+
+TRANSFER_CREATE
+TRANSFER_APPROVE
+TRANSFER_SHIP
+TRANSFER_RECEIVE
+TRANSFER_CANCEL
+
+============================================================
+EVENTS
+
+Publish:
+
+transfer.created
+transfer.approved
+transfer.shipped
+transfer.received
+transfer.cancelled
+
+============================================================
+EXPECTED RESULT
+
+At completion:
+
+Inventory flow becomes:
+
+Purchases
+→ Lots
+→ Inventory
+
+Transfers
+→ InventoryMovement
+→ Inventory
+
+without duplicating inventory logic.
