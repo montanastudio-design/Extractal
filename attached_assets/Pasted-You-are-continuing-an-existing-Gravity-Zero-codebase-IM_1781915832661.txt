@@ -1,0 +1,441 @@
+You are continuing an existing Gravity Zero codebase.
+
+IMPORTANT:
+
+The project already contains:
+
+* NestJS
+* Prisma
+* PostgreSQL
+* JWT Authentication
+* RBAC
+* Audit Logs
+* Events Infrastructure
+* Swagger
+* Units
+* Locations
+* Cash Registers
+* Categories
+* Products
+* ProductVariants
+* ProductImages
+* ProductPrices
+
+DO NOT regenerate architecture.
+
+DO NOT regenerate authentication.
+
+DO NOT regenerate RBAC.
+
+DO NOT regenerate logging.
+
+DO NOT regenerate events infrastructure.
+
+DO NOT regenerate Swagger configuration.
+
+DO NOT modify existing business modules.
+
+Only extend the existing codebase.
+
+==================================================
+PHASE 4
+INVENTORY + LOT TRACKING FOUNDATION
+
+GOAL
+
+Implement the complete inventory foundation for Gravity Zero.
+
+Inventory must remain completely separated from Product Catalog.
+
+Products and Variants define what exists.
+
+Inventory defines how much exists and where it exists.
+
+==================================================
+CRITICAL BUSINESS RULES
+
+Gravity Zero NEVER uses average cost.
+
+Gravity Zero ALWAYS uses REAL COST BY LOT.
+
+Every inventory unit must always be traceable back to the exact lot that created it.
+
+Inventory history must never be lost.
+
+Inventory movements are immutable.
+
+Corrections create new movements.
+
+Inventory records are never physically deleted.
+
+Lots are never physically deleted.
+
+==================================================
+LOT
+
+Create Prisma model:
+
+Lot
+
+Fields:
+
+id UUID
+
+variantId String
+
+lotCode String unique
+
+supplierReference String nullable
+
+receivedAt DateTime
+
+unitCost Decimal(12,4)
+
+initialQuantity Integer
+
+remainingQuantity Integer
+
+notes String nullable
+
+createdAt DateTime
+
+updatedAt DateTime
+
+Relationships:
+
+variant ProductVariant
+
+inventoryMovements InventoryMovement[]
+
+Rules:
+
+unitCost > 0
+
+initialQuantity > 0
+
+remainingQuantity >= 0
+
+Lots represent real inventory acquisitions.
+
+Every lot permanently preserves its own acquisition cost.
+
+==================================================
+INVENTORY
+
+Create Prisma model:
+
+Inventory
+
+Fields:
+
+id UUID
+
+variantId String
+
+locationId String
+
+quantity Integer
+
+createdAt DateTime
+
+updatedAt DateTime
+
+Relationships:
+
+variant ProductVariant
+
+location Location
+
+Rules:
+
+One inventory record per:
+
+Variant + Location
+
+Unique:
+
+variantId + locationId
+
+Inventory is only the current stock snapshot.
+
+Inventory is NOT historical information.
+
+==================================================
+INVENTORY MOVEMENT
+
+Create Prisma model:
+
+InventoryMovement
+
+Fields:
+
+id UUID
+
+variantId String
+
+locationId String nullable
+
+lotId String nullable
+
+type InventoryMovementType
+
+quantity Integer
+
+referenceType String nullable
+
+referenceId String nullable
+
+notes String nullable
+
+createdBy String nullable
+
+createdAt DateTime
+
+Relationships:
+
+variant ProductVariant
+
+location Location nullable
+
+lot Lot nullable
+
+Rules:
+
+Inventory movements are immutable.
+
+Never update movements.
+
+Never delete movements.
+
+Corrections create new movements.
+
+==================================================
+MOVEMENT TYPES
+
+Create enum:
+
+InventoryMovementType
+
+RECEIPT
+
+SALE
+
+TRANSFER_OUT
+
+TRANSFER_IN
+
+ADJUSTMENT_POSITIVE
+
+ADJUSTMENT_NEGATIVE
+
+DAMAGE
+
+RETURN
+
+==================================================
+FIFO LOT CONSUMPTION
+
+Implement FIFO lot consumption.
+
+Oldest available lot must be consumed first.
+
+When stock leaves inventory:
+
+SALE
+
+DAMAGE
+
+TRANSFER_OUT
+
+ADJUSTMENT_NEGATIVE
+
+The system must always know:
+
+* Which lot was consumed
+* How many units were consumed
+* Remaining quantity in the lot
+
+FIFO is mandatory.
+
+==================================================
+LOCATION INVENTORY
+
+Inventory must be tracked per location.
+
+Examples:
+
+Warehouse A
+├ Shelf A
+├ Shelf B
+
+Branch Store
+├ Sales Area
+├ Storage Area
+
+The same variant may exist in multiple locations.
+
+==================================================
+RECEIVING INVENTORY
+
+Implement inventory receiving workflow.
+
+Input:
+
+Variant
+
+Location
+
+Lot Code
+
+Unit Cost
+
+Quantity
+
+Received Date
+
+Result:
+
+Create Lot
+
+Create InventoryMovement(RECEIPT)
+
+Increase Inventory quantity
+
+==================================================
+ADJUSTMENTS
+
+Implement:
+
+Positive Adjustment
+
+Negative Adjustment
+
+Rules:
+
+Create movement.
+
+Update inventory snapshot.
+
+Never modify historical movements.
+
+==================================================
+DAMAGE REGISTRATION
+
+Implement inventory damage workflow.
+
+Input:
+
+Variant
+
+Location
+
+Quantity
+
+Reason
+
+Rules:
+
+Reduce inventory.
+
+Consume lot quantities using FIFO.
+
+Create DAMAGE movement.
+
+==================================================
+AUDIT
+
+Generate AuditLog entries for:
+
+Lot creation
+
+Inventory receiving
+
+Inventory adjustment
+
+Inventory damage
+
+Use existing audit infrastructure.
+
+==================================================
+EVENTS
+
+Emit events:
+
+lot.created
+
+inventory.received
+
+inventory.adjusted
+
+inventory.damaged
+
+Use existing EventsService infrastructure.
+
+==================================================
+IMPLEMENTATION
+
+Complete existing modules:
+
+InventoryModule
+
+LotsModule
+
+Create:
+
+Repositories
+
+Services
+
+Controllers
+
+DTOs
+
+Validation
+
+Swagger documentation
+
+==================================================
+VALIDATIONS
+
+No negative inventory.
+
+No negative lot quantities.
+
+No deletion of lots.
+
+No deletion of inventory movements.
+
+No inventory without variant.
+
+No inventory without location.
+
+FIFO mandatory.
+
+Prevent inventory quantity from becoming negative.
+
+==================================================
+DELIVERABLES
+
+Generate:
+
+1. Prisma schema updates.
+2. Prisma migration.
+3. DTOs.
+4. Repositories.
+5. Services.
+6. Controllers.
+7. Swagger integration.
+8. Audit integration.
+9. Event integration.
+
+DO NOT IMPLEMENT PURCHASES.
+
+DO NOT IMPLEMENT SUPPLIERS.
+
+DO NOT IMPLEMENT TRANSFERS.
+
+DO NOT IMPLEMENT SALES.
+
+DO NOT IMPLEMENT FINANCE.
+
+Only implement Inventory Foundation and Lot Tracking.
