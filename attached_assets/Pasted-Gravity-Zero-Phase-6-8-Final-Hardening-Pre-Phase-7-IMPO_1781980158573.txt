@@ -1,0 +1,172 @@
+Gravity Zero — Phase 6.8 Final Hardening (Pre-Phase 7)
+
+IMPORTANT
+
+This is a small hardening phase.
+
+Do NOT implement Sales.
+Do NOT implement POS.
+Do NOT modify FIFO.
+Do NOT modify Purchases.
+Do NOT modify Transfers.
+Do NOT modify Inventory business logic.
+
+Goal:
+
+Remove the last remaining structural risks before Phase 7.
+
+────────────────────────────────────────
+
+TASK 1 — Remove physical ProductVariant deletion
+
+ProductsRepository still contains:
+
+async deleteVariant(…)
+
+This method must be removed entirely.
+
+Reason:
+
+ProductVariant is now an immutable ERP entity.
+
+Soft-delete is the only allowed operation.
+
+No repository method capable of physically deleting a variant should remain in the codebase.
+
+Search entire codebase and verify no caller depends on deleteVariant().
+
+────────────────────────────────────────
+
+TASK 2 — Harden Unit → Location relationship
+
+Current schema:
+
+Location.unit
+onDelete: Cascade
+
+Replace with:
+
+onDelete: Restrict
+
+Reason:
+
+A Unit should never be able to delete Locations.
+
+Locations anchor:
+
+* Inventory
+* InventoryMovement
+* Transfers
+
+The database itself must reject any attempt to delete a Unit that still owns Locations.
+
+Do not rely on service guards alone.
+
+────────────────────────────────────────
+
+TASK 3 — Make Inventory protections explicit
+
+Current Inventory relations rely on Prisma defaults.
+
+Replace with explicit:
+
+variant ProductVariant
+@relation(
+fields: [variantId],
+references: [id],
+onDelete: Restrict
+)
+
+location Location
+@relation(
+fields: [locationId],
+references: [id],
+onDelete: Restrict
+)
+
+Reason:
+
+Never rely on ORM defaults for historical data protection.
+
+The schema must explicitly describe intent.
+
+────────────────────────────────────────
+
+TASK 4 — Remove fragile _count guards
+
+Search for patterns:
+
+(entity as any)._count?.*
+
+Replace with explicit repository methods.
+
+Examples:
+
+countVariants(productId)
+
+countLocations(unitId)
+
+countCashRegisters(unitId)
+
+Use explicit count queries.
+
+No optional chaining.
+No any-casts.
+
+Reason:
+
+Guards must remain correct even if Prisma include shapes change.
+
+────────────────────────────────────────
+
+TASK 5 — Add integration tests
+
+Verify:
+
+1. ProductVariant cannot be physically deleted anywhere.
+2. Unit deletion fails at DB level when Locations exist.
+3. Inventory FK restrictions reject parent deletion.
+4. Product deletion guard still works.
+5. Unit deletion guard still works.
+
+Add regression tests.
+
+────────────────────────────────────────
+
+TASK 6 — Final audit
+
+Search entire codebase for:
+
+.delete(
+.deleteMany(
+onDelete: Cascade
+
+Classify each remaining occurrence.
+
+Expected remaining physical deletes:
+
+* RefreshToken cleanup
+* ProductImage
+* ProductPrice
+* RolePermission
+
+Everything else should be justified.
+
+────────────────────────────────────────
+
+OUTPUT REQUIRED
+
+Provide:
+
+1. Files modified
+2. Schema changes
+3. Repository methods added
+4. Repository methods removed
+5. New tests added
+6. Remaining delete operations
+7. Remaining cascade relations
+8. Production readiness assessment
+
+Do not start Phase 7.
+
+Complete hardening only.

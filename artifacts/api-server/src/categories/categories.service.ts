@@ -113,7 +113,7 @@ export class CategoriesService {
       );
     }
 
-    const productCount = (category as any)._count?.products ?? 0;
+    const productCount = await this.categoriesRepository.countProducts(id);
     if (productCount > 0) {
       throw new ConflictException(
         `Cannot delete category '${category.code}': it has ${productCount} product${productCount === 1 ? '' : 's'} assigned`,

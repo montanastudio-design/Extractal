@@ -163,8 +163,8 @@ export class ProductsRepository {
     return this.prisma.productVariant.update({ where: { id }, data, include: variantInclude });
   }
 
-  async deleteVariant(id: string) {
-    return this.prisma.productVariant.delete({ where: { id } });
+  async countVariants(productId: string) {
+    return this.prisma.productVariant.count({ where: { productId } });
   }
 
   // ─── PRICES ─────────────────────────────────────────────────

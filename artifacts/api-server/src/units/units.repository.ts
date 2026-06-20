@@ -85,6 +85,14 @@ export class UnitsRepository {
     });
   }
 
+  async countLocations(unitId: string) {
+    return this.prisma.location.count({ where: { unitId } });
+  }
+
+  async countCashRegisters(unitId: string) {
+    return this.prisma.cashRegister.count({ where: { unitId } });
+  }
+
   async delete(id: string) {
     return this.prisma.unit.delete({ where: { id } });
   }

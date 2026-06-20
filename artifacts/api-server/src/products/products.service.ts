@@ -102,7 +102,8 @@ export class ProductsService {
 
   async delete(id: string, userId?: string) {
     const product = await this.findById(id);
-    if ((product as any)._count?.variants > 0) {
+    const variantCount = await this.productsRepository.countVariants(id);
+    if (variantCount > 0) {
       throw new ConflictException(
         `Cannot delete product '${product.code}': it has variants. Delete variants first.`,
       );

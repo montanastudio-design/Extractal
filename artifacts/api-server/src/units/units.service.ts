@@ -89,10 +89,11 @@ export class UnitsService {
   async delete(id: string, userId?: string) {
     const unit = await this.findById(id);
 
-    // Check for children
-    const hasLocations = (unit as any)._count?.locations > 0;
-    const hasRegisters = (unit as any)._count?.cashRegisters > 0;
-    if (hasLocations || hasRegisters) {
+    const [locationCount, registerCount] = await Promise.all([
+      this.unitsRepository.countLocations(id),
+      this.unitsRepository.countCashRegisters(id),
+    ]);
+    if (locationCount > 0 || registerCount > 0) {
       throw new ConflictException(
         `Cannot delete unit '${unit.code}': it still has associated locations or cash registers`,
       );

@@ -119,4 +119,8 @@ export class CategoriesRepository {
   async countChildren(parentCategoryId: string) {
     return this.prisma.category.count({ where: { parentCategoryId } });
   }
+
+  async countProducts(categoryId: string) {
+    return this.prisma.product.count({ where: { categoryId } });
+  }
 }
