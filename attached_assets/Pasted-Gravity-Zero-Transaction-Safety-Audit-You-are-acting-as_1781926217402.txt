@@ -1,0 +1,162 @@
+Gravity Zero — Transaction Safety Audit
+
+You are acting as a Senior ERP Architect and Principal Backend Engineer.
+
+Before we continue with the next business phase (Sales / POS), perform a complete transaction-safety audit of the entire Gravity Zero backend.
+
+Context
+
+Gravity Zero is a modular ERP built with:
+
+* NestJS
+* Prisma
+* PostgreSQL
+* Domain-driven modules
+
+Current implemented phases:
+
+1. RBAC
+2. Business Structure (Units, Locations, Cash Registers)
+3. Product Catalog
+4. Inventory + FIFO Lot Tracking
+5. Suppliers + Purchases
+6. Inventory Transfers
+
+The system already contains:
+
+* Audit logs
+* Inventory snapshots
+* Inventory movements
+* FIFO lot consumption
+* Purchase receiving
+* Transfer shipping and receiving
+
+Business logic is working correctly.
+
+The goal of this audit is NOT to review business rules.
+
+The goal is to identify transaction-safety risks and data consistency risks.
+
+⸻
+
+Audit Scope
+
+Review the entire codebase and identify:
+
+1. Missing Prisma Transactions
+
+Find every method that:
+
+* Creates multiple records
+* Updates multiple tables
+* Creates and updates related entities
+* Performs inventory operations
+* Changes business status and inventory in the same workflow
+
+For each method determine:
+
+* Does it currently use Prisma transactions?
+* Should it use Prisma transactions?
+* What inconsistency could occur if execution fails midway?
+
+⸻
+
+2. Inventory Integrity Risks
+
+Review all inventory-related workflows:
+
+* Lot receiving
+* Purchase receiving
+* Inventory adjustments
+* Damage registration
+* Transfer shipping
+* Transfer receiving
+
+Identify scenarios where:
+
+* Inventory can be modified without movement records
+* Movement records can exist without inventory updates
+* Lots can be consumed without inventory updates
+* Status changes can occur without stock changes
+
+⸻
+
+3. Concurrency Risks
+
+Identify race conditions such as:
+
+* Two users selling stock simultaneously
+* Two users receiving inventory simultaneously
+* Two transfers shipping the same stock simultaneously
+* Multiple updates against the same inventory snapshot
+
+For each case:
+
+* Explain the risk
+* Explain how it could happen
+* Recommend mitigation
+
+⸻
+
+4. Atomic Business Operations
+
+Identify every operation that should be treated as a single atomic business transaction.
+
+Examples:
+
+* Receive Purchase
+* Ship Transfer
+* Receive Transfer
+* Register Damage
+* Negative Inventory Adjustment
+
+For each operation provide:
+
+* Entities affected
+* Recommended transaction boundary
+* Recommended Prisma implementation strategy
+
+⸻
+
+5. Production Readiness Assessment
+
+Provide a final assessment:
+
+* Architecture quality (1-10)
+* Domain model quality (1-10)
+* Inventory integrity (1-10)
+* Transaction safety (1-10)
+* Concurrency safety (1-10)
+* Production readiness (1-10)
+
+⸻
+
+Deliverable Format
+
+Return:
+
+Critical Issues
+
+Issues that should be fixed before Sales/POS.
+
+High Priority Issues
+
+Issues that should be addressed soon.
+
+Medium Priority Issues
+
+Issues that can wait.
+
+Strengths
+
+Architectural decisions that are already solid.
+
+Recommended Refactoring Plan
+
+Ordered list of improvements from highest impact to lowest impact.
+
+Do NOT implement code.
+
+Do NOT modify files.
+
+Provide only the audit report with detailed technical reasoning.
