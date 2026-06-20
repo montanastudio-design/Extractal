@@ -1,0 +1,137 @@
+Gravity Zero — Phase 7.1 Implementation
+
+Act as a Principal ERP Architect and Senior NestJS + Prisma Engineer.
+
+Before writing any code, analyze the existing architecture and preserve all conventions already established in Gravity Zero.
+
+Current completed phases:
+
+* Phase 1: RBAC
+* Phase 2: Units, Locations, CashRegisters
+* Phase 3: Categories, Products, Variants, Prices, Images
+* Phase 4: Inventory, Lots, InventoryMovements
+* Phase 5: Suppliers, Purchases
+* Phase 6: Transfers
+* Phase 6.7: Soft-delete and historical integrity hardening
+* Phase 6.8: Referential integrity hardening and explicit deletion guards
+
+Important architectural rules already enforced:
+
+* InventoryMovement is immutable
+* Lots are immutable except remainingQuantity updates
+* ProductVariant uses soft-deactivation
+* Location uses soft-deactivation
+* User uses soft-deactivation
+* AuditLog history must never be broken
+* Inventory uses Restrict relations
+* FIFO lot tracking is mandatory
+* PostgreSQL sequences are used instead of count()+1
+* Business entities must not be physically deleted if they participate in historical records
+
+Goal:
+
+Implement ONLY Phase 7.1 Schema Foundation.
+
+Do NOT create services.
+Do NOT create controllers.
+Do NOT create DTOs.
+Do NOT create repositories.
+Do NOT implement FIFO logic.
+Do NOT implement POS workflows.
+
+Only create the schema foundation and database protections.
+
+Tasks:
+
+1. Add enums:
+
+* CustomerType
+    * INDIVIDUAL
+    * BUSINESS
+* PosSessionStatus
+    * OPEN
+    * CLOSED
+    * FORCED_CLOSE
+* SaleStatus
+    * DRAFT
+    * CONFIRMED
+    * COMPLETED
+    * CANCELLED
+    * RETURNED
+* PaymentMethod
+    * CASH
+    * CARD
+    * BANK_TRANSFER
+    * CREDIT
+* PaymentStatus
+    * PENDING
+    * COMPLETED
+    * FAILED
+    * REFUNDED
+
+2. Create Prisma models:
+
+Customer
+PosSession
+Sale
+SaleItem
+SaleItemLot
+Payment
+
+Use the previously approved architecture exactly.
+
+Requirements:
+
+* All money fields must be Decimal(12,4)
+* All IDs use UUID
+* All timestamps use createdAt / updatedAt conventions already present
+* Use Restrict relations wherever historical data must be preserved
+* Never introduce Cascade into transactional entities
+
+3. Modify existing schema:
+
+CashRegister.unit
+
+Current:
+
+onDelete: Cascade
+
+Change to:
+
+onDelete: Restrict
+
+Explain every consequence of this change.
+
+4. Add sequence requirements documentation:
+
+sale_number_seq
+pos_session_number_seq
+
+Do not create repositories yet.
+
+5. Add migration SQL for:
+
+CREATE UNIQUE INDEX pos_sessions_one_open_per_register
+ON pos_sessions (cash_register_id)
+WHERE status = ‘OPEN’;
+
+Explain why application-layer validation alone is insufficient.
+
+6. Perform final architecture audit.
+
+Return:
+
+A. Complete Prisma schema additions
+
+B. Exact migration SQL
+
+C. Referential integrity review
+
+D. All Restrict / Cascade decisions with justification
+
+E. Potential risks introduced by the new models
+
+F. Anything that should be changed before moving to Phase 7.2 repositories
+
+Do not continue beyond Phase 7.1.
+Stop after schema foundation is complete and audited.

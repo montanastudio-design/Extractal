@@ -63,6 +63,39 @@ enum InventoryMovementType {
   RETURN
 }
 
+enum CustomerType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum PosSessionStatus {
+  OPEN
+  CLOSED
+  FORCED_CLOSE
+}
+
+enum SaleStatus {
+  DRAFT
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  CREDIT
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
 // ============================================================
 // CORE IDENTITY
 // ============================================================
@@ -204,6 +237,7 @@ model Unit {
 
   locations     Location[]
   cashRegisters CashRegister[]
+  sales         Sale[]
 
   @@index([type])
   @@index([status])
@@ -233,6 +267,9 @@ model Location {
   transfersAsSource      Transfer[] @relation("TransferSource")
   transfersAsDestination Transfer[] @relation("TransferDestination")
 
+  // Phase 7 back-relations
+  salesAsSource Sale[] @relation("SaleSource")
+
   @@unique([unitId, code])
   @@index([unitId])
   @@index([parentLocationId])
@@ -248,7 +285,9 @@ model CashRegister {
   createdAt DateTime           @default(now())
   updatedAt DateTime           @updatedAt
 
-  unit Unit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  unit        Unit         @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  posSessions PosSession[]
+  sales       Sale[]
 
   @@index([unitId])
   @@index([status])
@@ -327,6 +366,9 @@ model ProductVariant {
   // Phase 6 back-relations
   transferItems TransferItem[]
 
+  // Phase 7 back-relations
+  saleItems SaleItem[]
+
   @@index([productId])
   @@index([isActive])
   @@index([barcode])
@@ -388,6 +430,7 @@ model Lot {
 
   variant            ProductVariant      @relation(fields: [variantId], references: [id])
   inventoryMovements InventoryMovement[]
+  saleItemLots       SaleItemLot[]
 
   @@index([variantId])
   @@index([receivedAt])
@@ -564,4 +607,183 @@ model InventoryMovement {
   @@index([type])
   @@index([createdAt])
   @@map("inventory_movements")
+}
+
+// ============================================================
+// PHASE 7 — SALES & POS
+// ============================================================
+
+// Customer = optional buyer linked to a sale.
+// Soft-deactivate only — never physically delete customers that have sales.
+// taxId reserved for Phase 8 invoice legal requirements.
+model Customer {
+  id           String       @id @default(uuid())
+  code         String       @unique
+  name         String
+  customerType CustomerType @default(INDIVIDUAL)
+  taxId        String?
+  email        String?
+  phone        String?
+  address      String?
+  notes        String?
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  sales Sale[]
+
+  @@index([isActive])
+  @@index([taxId])
+  @@index([code])
+  @@map("customers")
+}
+
+// PosSession = one cashier shift at one CashRegister.
+// Opens with openingFloat, closes with closingFloat.
+// Only one OPEN session per CashRegister is possible — enforced by:
+//   prisma/manual-migrations/phase-7-1.sql → pos_sessions_one_open_per_register
+// sessionNumber generated from pos_session_number_seq (see phase-7-1.sql).
+// Once CLOSED or FORCED_CLOSE: terminal and immutable.
+model PosSession {
+  id             String           @id @default(uuid())
+  sessionNumber  String           @unique
+  cashRegisterId String
+  userId         String
+  status         PosSessionStatus @default(OPEN)
+  openedAt       DateTime         @default(now())
+  closedAt       DateTime?
+  openingFloat   Decimal          @db.Decimal(12, 4)
+  closingFloat   Decimal?         @db.Decimal(12, 4)
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  cashRegister CashRegister @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  sales        Sale[]
+  payments     Payment[]
+
+  @@index([cashRegisterId])
+  @@index([status])
+  @@index([openedAt])
+  @@map("pos_sessions")
+}
+
+// Sale = one complete commercial transaction.
+// DRAFT: mutable — items can be added/removed.
+// CONFIRMED: inventory debited, awaiting payment (credit/e-commerce path).
+// COMPLETED: fully paid, inventory permanently debited. Terminal.
+// CANCELLED: voided. If from CONFIRMED, reversal movements are generated. Terminal.
+// RETURNED: a new sale referencing the original. Never edit the original.
+// saleNumber generated from sale_number_seq (see phase-7-1.sql).
+// invoiceId is a reserved nullable string — no FK constraint until Phase 8.
+model Sale {
+  id               String     @id @default(uuid())
+  saleNumber       String     @unique
+  unitId           String
+  cashRegisterId   String?
+  posSessionId     String?
+  userId           String
+  customerId       String?
+  sourceLocationId String
+  status           SaleStatus @default(DRAFT)
+  saleDate         DateTime
+  subtotal         Decimal    @db.Decimal(12, 4)
+  taxAmount        Decimal    @db.Decimal(12, 4) @default(0)
+  discountAmount   Decimal    @db.Decimal(12, 4) @default(0)
+  totalAmount      Decimal    @db.Decimal(12, 4)
+  notes            String?
+  completedAt      DateTime?
+  cancelledAt      DateTime?
+  invoiceId        String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  unit           Unit          @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  cashRegister   CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  posSession     PosSession?   @relation(fields: [posSessionId], references: [id], onDelete: Restrict)
+  customer       Customer?     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  sourceLocation Location      @relation("SaleSource", fields: [sourceLocationId], references: [id], onDelete: Restrict)
+  items          SaleItem[]
+  payments       Payment[]
+
+  @@index([unitId])
+  @@index([posSessionId])
+  @@index([customerId])
+  @@index([status])
+  @@index([saleDate])
+  @@map("sales")
+}
+
+// SaleItem = one product line within a sale.
+// unitPrice is frozen at the moment the item is added — never re-read from ProductPrice.
+// Immutable once the parent sale exits DRAFT status.
+// taxRate stored per line to support future per-category / per-jurisdiction tax.
+model SaleItem {
+  id             String   @id @default(uuid())
+  saleId         String
+  variantId      String
+  quantity       Int
+  unitPrice      Decimal  @db.Decimal(12, 4)
+  discountAmount Decimal  @db.Decimal(12, 4) @default(0)
+  taxRate        Decimal  @db.Decimal(6, 4)  @default(0)
+  taxAmount      Decimal  @db.Decimal(12, 4) @default(0)
+  lineTotal      Decimal  @db.Decimal(12, 4)
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  sale    Sale           @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  lots    SaleItemLot[]
+
+  @@index([saleId])
+  @@index([variantId])
+  @@map("sale_items")
+}
+
+// SaleItemLot = FIFO audit junction. Write-once — never mutated.
+// Records exactly which Lot(s) were consumed per SaleItem and at what cost.
+// unitCost is frozen from Lot.unitCost at consumption time (gross profit source of truth).
+// isReversal = true for rows created by cancellation or return (original rows untouched).
+model SaleItemLot {
+  id         String   @id @default(uuid())
+  saleItemId String
+  lotId      String
+  quantity   Int
+  unitCost   Decimal  @db.Decimal(12, 4)
+  isReversal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  saleItem SaleItem @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
+  lot      Lot      @relation(fields: [lotId], references: [id], onDelete: Restrict)
+
+  @@index([saleItemId])
+  @@index([lotId])
+  @@map("sale_item_lots")
+}
+
+// Payment = one payment tender within a sale.
+// A sale can have multiple payments (split tender: cash + card).
+// Refunds are new Payment rows with negative amount — original rows never mutated.
+// Only COMPLETED payments count toward the sale completion check.
+model Payment {
+  id            String        @id @default(uuid())
+  saleId        String
+  posSessionId  String?
+  paymentMethod PaymentMethod
+  amount        Decimal       @db.Decimal(12, 4)
+  reference     String?
+  status        PaymentStatus @default(PENDING)
+  processedAt   DateTime?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  sale       Sale        @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  posSession PosSession? @relation(fields: [posSessionId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@index([posSessionId])
+  @@index([paymentMethod])
+  @@index([status])
+  @@map("payments")
 }
