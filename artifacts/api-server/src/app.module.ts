@@ -22,6 +22,8 @@ import { PurchasesModule } from "./purchases/purchases.module";
 import { TransfersModule } from "./transfers/transfers.module";
 import { CustomersModule } from "./customers/customers.module";
 import { SalesModule } from "./sales/sales.module";
+import { PosSessionsModule } from "./pos-sessions/pos-sessions.module";
+import { PaymentsModule } from "./payments/payments.module";
 import { SpecialOrdersModule } from "./special-orders/special-orders.module";
 import { FinanceModule } from "./finance/finance.module";
 import { IncidentsModule } from "./incidents/incidents.module";
@@ -59,6 +61,8 @@ import { DocumentsModule } from "./documents/documents.module";
     TransfersModule,
     CustomersModule,
     SalesModule,
+    PosSessionsModule,
+    PaymentsModule,
     SpecialOrdersModule,
     FinanceModule,
     IncidentsModule,

@@ -1,0 +1,312 @@
+PHASE 7.2 — REPOSITORY LAYER ONLY (NO BUSINESS LOGIC)
+
+Context:
+
+Gravity Zero is an ERP/POS system built with:
+
+* NestJS
+* Prisma
+* PostgreSQL
+
+Phase 7.1 is already completed and deployed.
+
+The database schema already contains:
+
+* Customer
+* PosSession
+* Sale
+* SaleItem
+* SaleItemLot
+* Payment
+
+All Prisma models, sequences, indexes, and FK constraints already exist and must NOT be modified during this phase.
+
+==================================================
+OBJECTIVE
+
+Implement ONLY the repository layer for Phase 7.
+
+Create:
+
+* CustomersRepository
+* PosSessionsRepository
+* SalesRepository
+* PaymentsRepository
+
+Follow exactly the architectural style already used by:
+
+* PurchasesRepository
+* TransfersRepository
+* ProductsRepository
+
+Repositories are persistence-only.
+
+DO NOT implement:
+
+* Services
+* Controllers
+* DTOs
+* FIFO inventory consumption
+* Inventory updates
+* Sale completion logic
+* Payment validation logic
+* Session validation logic
+* Business rules
+* Event publishing
+* Audit logging
+* RBAC
+* Swagger
+* API endpoints
+
+This phase is repositories only.
+
+==================================================
+GENERAL REPOSITORY RULES
+
+1. Support optional Prisma.TransactionClient.
+
+Use the established pattern:
+
+type Tx = Prisma.TransactionClient;
+
+const db = tx ?? this.prisma;
+
+for all write operations that may later participate in transactions.
+
+2. Repositories must not contain business decisions.
+
+Allowed:
+
+* find
+* create
+* update
+* count
+* sequence generation
+
+Forbidden:
+
+* stock validation
+* payment validation
+* sale state transitions
+* FIFO allocation
+* inventory mutations
+
+3. No physical deletes for transactional entities.
+
+Do NOT create delete methods for:
+
+* Sale
+* SaleItem
+* SaleItemLot
+* Payment
+* PosSession
+
+Customers may eventually be soft-deactivated through services, not physically deleted.
+
+4. Follow existing repository coding style.
+
+==================================================
+CUSTOMERS REPOSITORY
+
+Create:
+
+src/customers/customers.repository.ts
+
+Required methods:
+
+findAll(params)
+findById(id)
+findByCode(code)
+findByTaxId(taxId)
+create(data)
+update(id, data)
+
+Support:
+
+* pagination
+* search by name/code
+* filtering by isActive
+
+Return paginated results in the same style as existing repositories.
+
+Do not create delete().
+
+==================================================
+POS SESSIONS REPOSITORY
+
+Create:
+
+src/pos-sessions/pos-sessions.repository.ts
+
+Required methods:
+
+findAll(params)
+findById(id)
+findBySessionNumber(sessionNumber)
+findOpenByCashRegister(cashRegisterId)
+
+create(data, tx?)
+update(id, data, tx?)
+
+generateSessionNumber()
+
+==================================================
+SESSION NUMBER GENERATION
+
+Use PostgreSQL sequence:
+
+pos_session_number_seq
+
+Implementation pattern must match PurchasesRepository:
+
+SELECT nextval(‘pos_session_number_seq’)
+
+Convert bigint safely:
+
+const seq = Number(rows[0].nextval);
+
+Format:
+
+SESS-000001
+SESS-000002
+SESS-000003
+
+Use 6-digit zero padding.
+
+==================================================
+SALES REPOSITORY
+
+Create:
+
+src/sales/sales.repository.ts
+
+Required methods:
+
+findAll(params)
+findById(id, tx?)
+findByNumber(saleNumber)
+
+createDraft(data, tx?)
+
+update(id, data, tx?)
+
+findItems(saleId)
+findPayments(saleId)
+
+generateSaleNumber()
+
+==================================================
+SALE NUMBER GENERATION
+
+Use PostgreSQL sequence:
+
+sale_number_seq
+
+Implementation pattern:
+
+SELECT nextval(‘sale_number_seq’)
+
+Convert bigint:
+
+const seq = Number(rows[0].nextval);
+
+Format:
+
+SALE-000001
+SALE-000002
+SALE-000003
+
+Use 6-digit zero padding.
+
+==================================================
+SALE INCLUDE SHAPE
+
+Create a reusable SALE_INCLUDE constant.
+
+Include:
+
+* customer
+* cashRegister
+* posSession
+* sourceLocation
+* items
+    * variant
+    * lots
+* payments
+
+Use lightweight select projections similar to PurchasesRepository.
+
+==================================================
+PAYMENTS REPOSITORY
+
+Create:
+
+src/payments/payments.repository.ts
+
+Required methods:
+
+findById(id)
+findBySale(saleId)
+
+create(data, tx?)
+
+updateStatus(
+id,
+status,
+tx?
+)
+
+No delete methods.
+
+No refund logic.
+
+No payment validation.
+
+Repository only.
+
+==================================================
+TESTS
+
+Create repository-level integration tests.
+
+Required:
+
+1. generateSaleNumber() returns unique sequential values
+2. generateSessionNumber() returns unique sequential values
+3. findOpenByCashRegister() returns only OPEN sessions
+4. customer lookup by code works
+5. customer lookup by taxId works
+6. sale lookup by saleNumber works
+7. payment lookup by saleId works
+
+Do not implement service-layer tests.
+
+Do not implement FIFO tests.
+
+Do not implement inventory tests.
+
+==================================================
+IMPORTANT RESTRICTIONS
+
+STOP after repository implementation.
+
+Do NOT begin:
+
+* Phase 7.3
+* SalesService
+* PosSessionsService
+* FIFO consumption
+* Inventory deductions
+* Payment processing
+* Session closing logic
+
+Deliver only repository files and repository tests.
+
+After implementation, provide:
+
+1. Files created
+2. Files modified
+3. Repository methods added
+4. Test coverage summary
+
+Then stop.
