@@ -34,11 +34,9 @@ export class LocationsService {
   }
 
   async create(dto: CreateLocationDto, userId?: string) {
-    // Validate unit exists
     const unit = await this.unitsRepository.findById(dto.unitId);
     if (!unit) throw new NotFoundException('Unit', dto.unitId);
 
-    // Check code uniqueness within unit
     const existing = await this.locationsRepository.findByUnitAndCode(dto.unitId, dto.code);
     if (existing) {
       throw new ConflictException(
@@ -46,7 +44,6 @@ export class LocationsService {
       );
     }
 
-    // Validate parent location
     if (dto.parentLocationId) {
       if (dto.parentLocationId === dto.unitId) {
         throw new ValidationException({ parentLocationId: 'Parent location cannot reference itself' });
@@ -61,7 +58,6 @@ export class LocationsService {
     }
 
     const location = await this.locationsRepository.create(dto);
-
     await this.audit('CREATE', 'location', location.id, null, location, userId);
 
     this.eventsService.publish(
@@ -80,7 +76,6 @@ export class LocationsService {
   async update(id: string, dto: UpdateLocationDto, userId?: string) {
     const location = await this.findById(id);
 
-    // Validate new parent
     if (dto.parentLocationId !== undefined) {
       if (dto.parentLocationId === id) {
         throw new ValidationException({ parentLocationId: 'A location cannot be its own parent' });
@@ -93,7 +88,6 @@ export class LocationsService {
             parentLocationId: 'Parent location must belong to the same unit',
           });
         }
-        // Prevent circular hierarchy
         const ancestors = await this.locationsRepository.getAncestors(dto.parentLocationId);
         if (ancestors.some((a) => a.id === id)) {
           throw new ValidationException({
@@ -110,7 +104,6 @@ export class LocationsService {
     });
 
     await this.audit('UPDATE', 'location', id, location, updated, userId);
-
     this.eventsService.publish(
       this.eventsService.createEvent('location.updated', 'Location', id, { changes: dto }, { userId }),
     );
@@ -119,18 +112,43 @@ export class LocationsService {
     return updated;
   }
 
+  /**
+   * Phase 6.7 — Soft-deactivate instead of physical delete.
+   *
+   * Locations anchor Inventory, InventoryMovement, and Transfer records.
+   * Physical deletion would silently destroy all that history. Instead we set
+   * isActive = false which hides the location from normal queries while
+   * keeping every FK reference intact.
+   *
+   * Rules:
+   *   - Active child locations must be deactivated first.
+   *   - Already-inactive locations are rejected (idempotency guard).
+   */
   async delete(id: string, userId?: string) {
     const location = await this.findById(id);
-    const childCount = await this.locationsRepository.countChildren(id);
-    if (childCount > 0) {
+
+    if (!location.isActive) {
+      throw new ConflictException(`Location '${location.code}' is already inactive`);
+    }
+
+    const activeChildCount = await this.locationsRepository.countChildren(id);
+    if (activeChildCount > 0) {
       throw new ConflictException(
-        `Cannot delete location '${location.code}': it has ${childCount} child location(s)`,
+        `Cannot deactivate location '${location.code}': it has ${activeChildCount} active child location(s). Deactivate them first.`,
       );
     }
 
-    await this.locationsRepository.delete(id);
-    await this.audit('DELETE', 'location', id, location, null, userId);
-    this.logger.log(`Location deleted: ${location.code}`, 'LocationsService');
+    const deactivated = await this.locationsRepository.deactivate(id);
+    await this.audit('DEACTIVATE', 'location', id, location, deactivated, userId);
+
+    this.eventsService.publish(
+      this.eventsService.createEvent('location.deactivated', 'Location', id, {
+        code: location.code,
+      }, { userId }),
+    );
+
+    this.logger.log(`Location deactivated: ${location.code}`, 'LocationsService');
+    return deactivated;
   }
 
   private async audit(

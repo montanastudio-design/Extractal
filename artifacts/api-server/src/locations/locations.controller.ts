@@ -68,13 +68,16 @@ export class LocationsController {
 
   @Delete(':id')
   @Roles('SUPER_ADMIN', 'ADMIN')
-  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
-    summary: 'Delete a location',
-    description: 'Cannot delete a location that still has child locations.',
+    summary: 'Deactivate a location (soft-delete)',
+    description:
+      'Sets isActive = false. Locations anchor Inventory, InventoryMovement, and Transfer ' +
+      'records — physical deletion is not permitted. Active child locations must be ' +
+      'deactivated first. Returns the updated location object.',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiResponse({ status: 409, description: 'Location has children and cannot be deleted' })
+  @ApiResponse({ status: 200, description: 'Location deactivated successfully' })
+  @ApiResponse({ status: 409, description: 'Location has active children, or is already inactive' })
   remove(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,

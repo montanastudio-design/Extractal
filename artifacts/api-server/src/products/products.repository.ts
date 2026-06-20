@@ -117,7 +117,7 @@ export class ProductsRepository {
 
   async findVariantsByProduct(productId: string) {
     return this.prisma.productVariant.findMany({
-      where: { productId },
+      where: { productId, isActive: true },
       orderBy: { code: 'asc' },
       include: {
         ...variantInclude,

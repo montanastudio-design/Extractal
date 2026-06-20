@@ -169,11 +169,27 @@ export class ProductsService {
     return updated;
   }
 
+  /**
+   * Phase 6.7 — Soft-deactivate instead of physical delete.
+   *
+   * ProductVariants anchor Lots, PurchaseItems, TransferItems, InventoryMovements,
+   * and Inventory records. Physical deletion cascades into that history or is blocked
+   * by DB-level Restrict constraints. Either way it is the wrong operation.
+   *
+   * We set isActive = false, which hides the variant from normal product views while
+   * preserving every FK reference in the ERP ledger intact.
+   */
   async deleteVariant(productId: string, variantId: string, userId?: string) {
     const variant = await this.findVariantById(productId, variantId);
-    await this.productsRepository.deleteVariant(variantId);
-    await this.audit('DELETE', 'product_variant', variantId, variant, null, userId);
-    this.logger.log(`Variant deleted: ${variant.code}`, 'ProductsService');
+
+    if (!variant.isActive) {
+      throw new ConflictException(`Variant '${variant.code}' is already inactive`);
+    }
+
+    const deactivated = await this.productsRepository.updateVariant(variantId, { isActive: false });
+    await this.audit('DEACTIVATE', 'product_variant', variantId, variant, deactivated, userId);
+    this.logger.log(`Variant deactivated: ${variant.code}`, 'ProductsService');
+    return deactivated;
   }
 
   // ─── PRICES ─────────────────────────────────────────────────

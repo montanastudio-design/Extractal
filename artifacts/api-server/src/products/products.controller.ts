@@ -146,10 +146,16 @@ export class ProductsController {
 
   @Delete(':productId/variants/:variantId')
   @Roles('SUPER_ADMIN', 'ADMIN')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a variant (cascades prices and images)' })
+  @ApiOperation({
+    summary: 'Deactivate a variant (soft-delete)',
+    description:
+      'Sets isActive = false. Variants anchor Lots, PurchaseItems, TransferItems, ' +
+      'and InventoryMovements — physical deletion is not permitted. Returns the updated variant.',
+  })
   @ApiParam({ name: 'productId', format: 'uuid' })
   @ApiParam({ name: 'variantId', format: 'uuid' })
+  @ApiResponse({ status: 200, description: 'Variant deactivated successfully' })
+  @ApiResponse({ status: 409, description: 'Variant is already inactive' })
   removeVariant(
     @Param('productId', ParseUUIDPipe) productId: string,
     @Param('variantId', ParseUUIDPipe) variantId: string,

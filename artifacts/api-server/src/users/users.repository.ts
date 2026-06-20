@@ -64,7 +64,14 @@ export class UsersRepository {
     return this.prisma.user.update({ where: { id }, data });
   }
 
-  async delete(id: string) {
-    return this.prisma.user.delete({ where: { id } });
+  /**
+   * Phase 6.7: soft-deactivate instead of physical delete.
+   * Preserves audit log actor identity (AuditLog.userId remains valid).
+   */
+  async deactivate(id: string) {
+    return this.prisma.user.update({
+      where: { id },
+      data: { isActive: false },
+    });
   }
 }

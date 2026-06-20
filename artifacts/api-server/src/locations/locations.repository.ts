@@ -9,10 +9,12 @@ export class LocationsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(query: QueryLocationDto) {
-    const { unitId, parentLocationId, rootOnly, search, page = 1, limit = 20 } = query;
+    const { unitId, parentLocationId, rootOnly, search, includeInactive, page = 1, limit = 20 } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.LocationWhereInput = {
+      // Phase 6.7: only show active locations by default
+      ...(includeInactive ? {} : { isActive: true }),
       ...(unitId ? { unitId } : {}),
       ...(rootOnly ? { parentLocationId: null } : {}),
       ...(parentLocationId && !rootOnly ? { parentLocationId } : {}),
@@ -53,6 +55,7 @@ export class LocationsRepository {
         children: {
           select: { id: true, code: true, name: true },
           orderBy: { code: 'asc' },
+          where: { isActive: true },
         },
       },
     });
@@ -112,11 +115,18 @@ export class LocationsRepository {
     });
   }
 
-  async delete(id: string) {
-    return this.prisma.location.delete({ where: { id } });
+  /**
+   * Phase 6.7: soft-deactivate instead of physical delete.
+   * Sets isActive = false. The record is preserved for historical integrity.
+   */
+  async deactivate(id: string) {
+    return this.prisma.location.update({
+      where: { id },
+      data: { isActive: false },
+    });
   }
 
   async countChildren(parentLocationId: string) {
-    return this.prisma.location.count({ where: { parentLocationId } });
+    return this.prisma.location.count({ where: { parentLocationId, isActive: true } });
   }
 }

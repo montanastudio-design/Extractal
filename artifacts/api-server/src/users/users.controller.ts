@@ -52,8 +52,12 @@ export class UsersController {
 
   @Delete(':id')
   @Roles('SUPER_ADMIN')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete user' })
+  @ApiOperation({
+    summary: 'Deactivate user (soft-delete)',
+    description:
+      'Sets isActive = false and revokes all active sessions. The user record is ' +
+      'preserved to maintain audit log actor traceability. Physical deletion is not supported.',
+  })
   remove(@Param('id') id: string) {
     return this.usersService.delete(id);
   }

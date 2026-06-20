@@ -24,6 +24,15 @@ export class QueryLocationDto {
   @IsString()
   search?: string;
 
+  @ApiPropertyOptional({
+    description: 'Include inactive (deactivated) locations in results. Default: false.',
+    default: false,
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  includeInactive?: boolean;
+
   @ApiPropertyOptional({ default: 1, minimum: 1 })
   @IsOptional()
   @Type(() => Number)

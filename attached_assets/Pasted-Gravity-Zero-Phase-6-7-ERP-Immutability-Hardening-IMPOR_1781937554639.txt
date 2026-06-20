@@ -1,0 +1,335 @@
+Gravity Zero — Phase 6.7 ERP Immutability Hardening
+
+IMPORTANT
+
+This phase is NOT about Sales.
+
+This phase is NOT about POS.
+
+This phase is NOT about Inventory.
+
+Inventory integrity is already production-safe.
+
+Document numbering is already production-safe.
+
+This phase exists to guarantee ERP-grade historical immutability before Phase 7.
+
+Do NOT redesign workflows.
+
+Do NOT change business rules.
+
+Do NOT add features.
+
+Do NOT modify inventory logic.
+
+Focus exclusively on preventing historical data destruction.
+
+────────────────────────────────────────
+
+OBJECTIVE
+
+Guarantee that historical ERP data can never be physically destroyed through:
+
+- API endpoints
+- Repository methods
+- Service methods
+- Prisma cascades
+- Raw SQL
+- Future developer mistakes
+
+The system must follow:
+
+Deactivate → instead of delete
+Cancel → instead of delete
+Reverse → instead of delete
+
+Historical records must be immutable.
+
+────────────────────────────────────────
+
+TASK 1 — ProductVariant Hardening
+
+Audit:
+
+DELETE /products/:productId/variants/:variantId
+
+Current state:
+
+Variants are physically deletable.
+
+Variants are referenced by:
+
+- Lots
+- Inventory
+- InventoryMovements
+- PurchaseItems
+- TransferItems
+- Future SalesItems
+
+Implement:
+
+ProductVariant becomes soft-delete only.
+
+Use:
+
+isActive = false
+
+instead of physical deletion.
+
+Requirements:
+
+- Remove physical delete path.
+- Preserve API compatibility if possible.
+- Existing historical references must remain valid.
+- No inventory history may be lost.
+
+────────────────────────────────────────
+
+TASK 2 — Location Hardening
+
+Audit:
+
+DELETE /locations/:id
+
+Current state:
+
+Location deletion checks only child locations.
+
+Location is referenced by:
+
+- Inventory
+- InventoryMovements
+- Transfers
+- Future Sales
+
+Implement:
+
+Location becomes inactive-only.
+
+Use:
+
+status = INACTIVE
+
+instead of delete.
+
+Requirements:
+
+- Historical transfers remain valid.
+- Historical inventory movements remain valid.
+- No location history may disappear.
+
+────────────────────────────────────────
+
+TASK 3 — User Hardening
+
+Audit:
+
+DELETE /users/:id
+
+Current state:
+
+User deletion causes:
+
+AuditLog.userId → NULL
+
+which destroys actor traceability.
+
+Implement:
+
+Users become soft-delete only.
+
+Use:
+
+isActive = false
+
+instead of delete.
+
+Requirements:
+
+- Existing audit logs keep actor identity.
+- Historical actions remain attributable.
+- No user with audit history may be deleted.
+
+────────────────────────────────────────
+
+TASK 4 — Historical Entity Protection
+
+Verify there is NO delete path for:
+
+Purchase
+PurchaseItem
+Transfer
+TransferItem
+Lot
+InventoryMovement
+AuditLog
+
+Requirements:
+
+- No controllers
+- No services
+- No repositories
+
+may physically delete these entities.
+
+Report findings.
+
+────────────────────────────────────────
+
+TASK 5 — Dangerous Prisma Cascades
+
+Audit all Prisma relations.
+
+Identify every:
+
+onDelete: Cascade
+
+For each cascade:
+
+Classify:
+
+SAFE
+DANGEROUS
+
+Particularly review:
+
+PurchaseItem → Purchase
+TransferItem → Transfer
+
+If these are historical entities:
+
+Replace:
+
+onDelete: Cascade
+
+with:
+
+onDelete: Restrict
+
+Requirements:
+
+Database must refuse deletion of historical parents.
+
+The schema itself must become self-defending.
+
+────────────────────────────────────────
+
+TASK 6 — Master Data Deletion Policy
+
+Review:
+
+Product
+ProductVariant
+Category
+Location
+Unit
+Supplier
+CashRegister
+User
+Role
+Permission
+
+Classify:
+
+SOFT DELETE ONLY
+PHYSICAL DELETE ALLOWED
+
+Implement only where necessary.
+
+ERP rule:
+
+If historical records may reference the entity,
+it must not be physically deleted.
+
+────────────────────────────────────────
+
+TASK 7 — Dangerous Operations Audit
+
+Search the entire codebase for:
+
+delete(
+deleteMany(
+$executeRawUnsafe(
+$queryRawUnsafe(
+TRUNCATE
+DROP
+CASCADE
+
+Inspect:
+
+- Services
+- Repositories
+- Controllers
+- Seeds
+- Utility scripts
+- PrismaService
+- SQL files
+
+Report:
+
+1. Location
+2. Purpose
+3. Production risk
+4. Whether action is required
+
+────────────────────────────────────────
+
+TASK 8 — Production Safety
+
+Review PrismaService.
+
+Particularly inspect:
+
+cleanDatabase()
+
+Any database reset utilities.
+
+Requirements:
+
+- Must be impossible to execute in production accidentally.
+- Environment guards must be verified.
+- Report any remaining risks.
+
+────────────────────────────────────────
+
+TESTING
+
+Add integration tests proving:
+
+1. ProductVariant cannot be physically deleted when historical references exist.
+2. Location cannot be physically deleted when historical references exist.
+3. User deletion preserves auditability.
+4. Historical entities cannot be deleted.
+5. Prisma Restrict constraints block historical destruction.
+6. Soft-delete flows preserve existing functionality.
+
+────────────────────────────────────────
+
+SUCCESS CRITERIA
+
+After Phase 6.7:
+
+- Historical ERP data is immutable.
+- Inventory history cannot be destroyed.
+- Purchase history cannot be destroyed.
+- Transfer history cannot be destroyed.
+- Audit history remains attributable.
+- Future developers cannot accidentally delete financial history.
+- Database schema protects itself even if service logic fails.
+
+Provide:
+
+1. Files modified
+2. Prisma schema changes
+3. Migrations created
+4. Tests added
+5. Remaining risks
+6. ERP readiness assessment
+
+Do NOT start Phase 7.
+
+Do NOT implement Sales.
+
+Do NOT implement POS.
+
+Focus exclusively on historical data protection and ERP immutability.
