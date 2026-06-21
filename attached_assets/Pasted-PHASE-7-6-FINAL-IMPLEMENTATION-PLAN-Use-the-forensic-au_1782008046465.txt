@@ -1,0 +1,263 @@
+PHASE 7.6 — FINAL IMPLEMENTATION PLAN
+
+Use the forensic audit already completed as the source of truth.
+
+Do NOT write code yet.
+
+Produce the complete implementation plan exactly like Phase 7.4 and Phase 7.5.
+
+Requirements:
+
+1. Define every file to create.
+2. Define every file to modify.
+3. Define exact method signatures.
+4. Define exact DTO fields and validators.
+5. Define exact controller endpoints.
+6. Define exact Swagger decorators.
+7. Define exact transaction boundaries.
+8. Define exact state machine rules.
+9. Define exact audit log payloads.
+10. Define exact event payloads.
+11. Define exact test inventory.
+12. Define exact integration scenarios.
+13. Define exact error messages.
+14. Define exact role permissions.
+15. Define exact repository changes.
+
+====================================================
+MANDATORY ARCHITECTURAL REQUIREMENTS
+
+PosSessionsService must be created.
+
+Public methods:
+
+findAll
+findById
+findOpenByRegister
+openSession
+closeSession
+forceClose
+
+PosSessionsController must be created.
+
+Endpoints:
+
+GET /pos-sessions
+
+GET /pos-sessions/:id
+
+POST /pos-sessions
+
+POST /pos-sessions/:id/close
+
+POST /pos-sessions/:id/force-close
+
+PaymentsService must stop using:
+
+this.prisma.posSession.findUnique(…)
+
+and must use:
+
+PosSessionsRepository.findById(…)
+
+instead.
+
+SalesService must replace:
+
+session.status !== ‘OPEN’
+
+with:
+
+session.status !== PosSessionStatus.OPEN
+
+PosSessionsRepository must replace all status string literals with enum values.
+
+====================================================
+OPEN SESSION RULES
+
+Register must exist.
+
+Register must be ACTIVE.
+
+Register cannot already have an OPEN session.
+
+Generate session number through repository.
+
+Status must start as PosSessionStatus.OPEN.
+
+openingFloat required.
+
+closedAt null.
+
+closingFloat null.
+
+Write audit log.
+
+Publish event:
+
+session.opened
+
+====================================================
+CLOSE SESSION RULES
+
+Session must exist.
+
+Session status must be OPEN.
+
+closingFloat required.
+
+Set:
+
+status = CLOSED
+
+closedAt = now()
+
+closingFloat = provided value
+
+Compute:
+
+expectedCash
+
+actualCash
+
+overage
+
+shortage
+
+Return reconciliation summary in response.
+
+Write audit log.
+
+Publish:
+
+session.closed
+
+====================================================
+FORCE CLOSE RULES
+
+Session must exist.
+
+Session status must be OPEN.
+
+closingFloat optional.
+
+Set:
+
+status = FORCED_CLOSE
+
+closedAt = now()
+
+Write audit log.
+
+Publish:
+
+session.force_closed
+
+====================================================
+RECONCILIATION CALCULATION
+
+expectedCash =
+openingFloat +
+SUM(
+COMPLETED payments
+WHERE paymentMethod = CASH
+AND posSessionId = current session
+)
+
+actualCash = closingFloat
+
+overage =
+max(actualCash - expectedCash, 0)
+
+shortage =
+max(expectedCash - actualCash, 0)
+
+No schema migration unless strictly necessary.
+
+Prefer computed reconciliation.
+
+====================================================
+TRANSACTION REQUIREMENTS
+
+openSession:
+
+transaction required
+
+lock cash register
+
+re-check OPEN session inside tx
+
+create session
+
+create audit log
+
+commit
+
+publish event after commit
+
+closeSession:
+
+transaction required
+
+lock session row
+
+re-check status inside tx
+
+update session
+
+create audit log
+
+commit
+
+publish event after commit
+
+forceClose:
+
+transaction required
+
+same locking pattern
+
+====================================================
+TEST REQUIREMENTS
+
+Produce full inventory.
+
+Controller tests.
+
+Service tests.
+
+Integration tests.
+
+Race condition tests.
+
+Concurrent openSession tests.
+
+Concurrent closeSession tests.
+
+Database unique-index collision tests.
+
+Target:
+
+100% coverage of all state transitions.
+
+====================================================
+DELIVERABLE FORMAT
+
+Return:
+
+1. File creation list
+2. File modification list
+3. DTO specifications
+4. Controller specification
+5. Service specification
+6. Repository changes
+7. Event definitions
+8. Audit definitions
+9. Test plan
+10. Security audit
+11. Production readiness assessment
+12. Final PASS/FAIL recommendation
+
+Do not write implementation code.
+
+Produce only the final Phase 7.6 implementation blueprint.
