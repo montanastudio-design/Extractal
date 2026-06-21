@@ -101,6 +101,20 @@ export class CashRegistersService {
 
   async delete(id: string, userId?: string) {
     const register = await this.findById(id);
+
+    // Guard: prevent deletion of registers with associated POS sessions.
+    // The DB enforces this via onDelete: Restrict on pos_sessions.cashRegisterId,
+    // but we catch it here first to produce a clean ConflictException instead
+    // of surfacing a raw Prisma FK constraint error (P2003) as HTTP 500.
+    const sessionCount = await this.prisma.posSession.count({
+      where: { cashRegisterId: id },
+    });
+    if (sessionCount > 0) {
+      throw new ConflictException(
+        `Cannot delete cash register '${register.code}' — it has ${sessionCount} associated POS session(s)`,
+      );
+    }
+
     await this.cashRegistersRepository.delete(id);
     await this.audit('DELETE', 'cash_register', id, register, null, userId);
     this.logger.log(`CashRegister deleted: ${register.code}`, 'CashRegistersService');

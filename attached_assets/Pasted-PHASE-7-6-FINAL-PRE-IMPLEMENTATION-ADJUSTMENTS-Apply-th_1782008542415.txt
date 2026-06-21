@@ -1,0 +1,135 @@
+PHASE 7.6 — FINAL PRE-IMPLEMENTATION ADJUSTMENTS
+
+Apply the following adjustments to the approved Phase 7.6 blueprint before writing any code.
+
+These adjustments supersede the previous blueprint wherever conflicts exist.
+
+====================================================
+ADJUSTMENT A — SESSION NUMBER GENERATION
+
+Current wording:
+
+“generateSessionNumber() is called inside the transaction (after the FOR UPDATE lock) to ensure the sequence number is consumed only after the concurrency guard passes.”
+
+This wording is technically incorrect.
+
+PostgreSQL sequences (nextval) are not transactional.
+
+Sequence values can still be consumed even if the transaction later rolls back.
+
+Replace the requirement with:
+
+“generateSessionNumber() must be executed after the concurrency guard inside the transaction. Sequence gaps are acceptable and expected. Session numbers are not required to be gapless.”
+
+No implementation change required.
+
+Only documentation and comments must reflect this correctly.
+
+====================================================
+ADJUSTMENT B — FINANCIAL PRECISION
+
+All reconciliation calculations must use Prisma.Decimal.
+
+Do NOT perform financial calculations using JavaScript Number.
+
+Required:
+
+openingFloat
+closingFloat
+payment amounts
+expectedCash
+actualCash
+overage
+shortage
+
+must remain Decimal values throughout the computation.
+
+Convert to Number only:
+
+* response serialization
+* logger output
+* event payloads
+
+Example policy:
+
+BAD:
+Number(session.openingFloat) + Number(payment.amount)
+
+GOOD:
+new Prisma.Decimal(session.openingFloat).plus(payment.amount)
+
+Required rule:
+
+No financial arithmetic in PosSessionsService may use JavaScript floating-point math.
+
+====================================================
+ADJUSTMENT C — FORCE CLOSE BUSINESS RULE
+
+Keep ClosePosSessionDto for force-close.
+
+closingFloat remains REQUIRED.
+
+Document the rule explicitly:
+
+“Administrative force-close still requires physical cash counting and reconciliation.”
+
+The system must never create a FORCED_CLOSE session without a closingFloat value.
+
+No alternate DTO.
+
+No optional closingFloat.
+
+====================================================
+ADJUSTMENT D — FUTURE TECHNICAL DEBT REGISTRATION
+
+Register a future Phase 7.7 technical debt item:
+
+TD-21
+
+Title:
+Reconciliation History Endpoint
+
+Description:
+
+Add:
+
+GET /api/v1/pos-sessions/:id/reconciliation
+
+Purpose:
+
+Return reconciliation data for already-closed sessions without requiring recalculation by external consumers.
+
+Potential response:
+
+{
+sessionId,
+openingFloat,
+closingFloat,
+expectedCash,
+actualCash,
+overage,
+shortage,
+closedAt
+}
+
+This endpoint is NOT part of Phase 7.6.
+
+Do not implement.
+
+Only register as technical debt.
+
+====================================================
+IMPLEMENTATION AUTHORIZATION
+
+After applying the four adjustments above:
+
+1. Re-evaluate the complete Phase 7.6 blueprint.
+2. Confirm whether any DTOs, services, repositories, tests, or transaction boundaries must change.
+3. Produce a revised implementation plan showing only the differences.
+4. If no additional architectural blockers are found, explicitly issue:
+
+PHASE 7.6 IMPLEMENTATION APPROVED
+
+and proceed with implementation.
+
+Do not write code until the revised plan is produced and approved.

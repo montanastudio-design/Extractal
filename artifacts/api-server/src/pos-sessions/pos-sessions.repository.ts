@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, PosSessionStatus } from '@prisma/client';
+import { Prisma, PosSessionStatus, PaymentStatus, PaymentMethod } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 
 type Tx = Prisma.TransactionClient;
@@ -19,8 +19,9 @@ const POS_SESSION_INCLUDE = {
 export class PosSessionsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(params: QueryPosSessionParams = {}) {
+  async findAll(params: QueryPosSessionParams = {}, tx?: Tx) {
     const { cashRegisterId, status, page = 1, limit = 20 } = params;
+    const db   = tx ?? this.prisma;
     const skip = (page - 1) * limit;
 
     const where: Prisma.PosSessionWhereInput = {
@@ -29,14 +30,14 @@ export class PosSessionsRepository {
     };
 
     const [data, total] = await Promise.all([
-      this.prisma.posSession.findMany({
+      db.posSession.findMany({
         where,
         skip,
         take: limit,
         orderBy: { openedAt: 'desc' },
         include: POS_SESSION_INCLUDE,
       }),
-      this.prisma.posSession.count({ where }),
+      db.posSession.count({ where }),
     ]);
 
     return { data, total, page, limit };
@@ -64,30 +65,49 @@ export class PosSessionsRepository {
   async findOpenByCashRegister(cashRegisterId: string, tx?: Tx) {
     const db = tx ?? this.prisma;
     return db.posSession.findFirst({
-      where: { cashRegisterId, status: 'OPEN' },
+      where: { cashRegisterId, status: PosSessionStatus.OPEN },
       include: POS_SESSION_INCLUDE,
+    });
+  }
+
+  /**
+   * Return all COMPLETED CASH payment amounts for a given POS session.
+   * Used inside close/force-close transactions for reconciliation.
+   */
+  async findCompletedCashPaymentsBySession(
+    posSessionId: string,
+    tx?: Tx,
+  ): Promise<Array<{ amount: Prisma.Decimal }>> {
+    const db = tx ?? this.prisma;
+    return db.payment.findMany({
+      where: {
+        posSessionId,
+        status:        PaymentStatus.COMPLETED,
+        paymentMethod: PaymentMethod.CASH,
+      },
+      select: { amount: true },
     });
   }
 
   async create(
     data: {
-      sessionNumber: string;
+      sessionNumber:  string;
       cashRegisterId: string;
-      userId: string;
-      openingFloat: number;
-      notes?: string;
+      userId:         string;
+      openingFloat:   number;
+      notes?:         string;
     },
     tx?: Tx,
   ) {
     const db = tx ?? this.prisma;
     return db.posSession.create({
       data: {
-        sessionNumber: data.sessionNumber,
+        sessionNumber:  data.sessionNumber,
         cashRegisterId: data.cashRegisterId,
-        userId: data.userId,
-        status: 'OPEN',
-        openingFloat: data.openingFloat,
-        notes: data.notes ?? null,
+        userId:         data.userId,
+        status:         PosSessionStatus.OPEN,
+        openingFloat:   data.openingFloat,
+        notes:          data.notes ?? null,
       },
       include: POS_SESSION_INCLUDE,
     });
@@ -96,10 +116,10 @@ export class PosSessionsRepository {
   async update(
     id: string,
     data: Partial<{
-      status: PosSessionStatus;
-      closedAt: Date | null;
+      status:       PosSessionStatus;
+      closedAt:     Date | null;
       closingFloat: number | null;
-      notes: string | null;
+      notes:        string | null;
     }>,
     tx?: Tx,
   ) {
@@ -110,8 +130,14 @@ export class PosSessionsRepository {
   /**
    * Generate the next session number atomically using a PostgreSQL sequence.
    *
-   * SELECT nextval('pos_session_number_seq') is a single atomic DB operation — no
-   * two concurrent callers ever receive the same value, eliminating the count()+1 race.
+   * nextval('pos_session_number_seq') is a single atomic DB operation — no
+   * two concurrent callers ever receive the same value, eliminating the
+   * count()+1 race.
+   *
+   * IMPORTANT: PostgreSQL sequences are NON-TRANSACTIONAL. A consumed sequence
+   * value is never rolled back, even if the surrounding transaction is aborted.
+   * Sequence gaps are acceptable and expected. Session numbers are not required
+   * to be gapless.
    *
    * Sequence bootstrapped by: prisma/manual-migrations/phase-7-1.sql
    * Format: SESS-NNNNNN  (e.g. SESS-000001)

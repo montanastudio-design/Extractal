@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InventoryMovementType, PaymentStatus, Prisma, SaleStatus } from '@prisma/client';
+import { InventoryMovementType, PaymentStatus, PosSessionStatus, Prisma, SaleStatus } from '@prisma/client';
 import { SalesRepository, QuerySaleParams } from './sales.repository';
 import { CustomersRepository } from '../customers/customers.repository';
 import { PaymentsRepository } from '../payments/payments.repository';
@@ -92,7 +92,7 @@ export class SalesService {
     if (data.posSessionId) {
       const session = await this.posSessionsRepository.findById(data.posSessionId);
       if (!session) throw new NotFoundException('PosSession', data.posSessionId);
-      if (session.status !== 'OPEN') {
+      if (session.status !== PosSessionStatus.OPEN) {
         throw new ValidationException({
           posSessionId:
             `POS session '${session.sessionNumber}' is not OPEN (status: ${session.status})`,

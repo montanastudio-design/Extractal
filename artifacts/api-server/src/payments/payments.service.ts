@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PaymentMethod, PaymentStatus, SaleStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { PaymentsRepository } from './payments.repository';
+import { PosSessionsRepository } from '../pos-sessions/pos-sessions.repository';
 import { LoggingService } from '../logging/logging.service';
 import { EventsService } from '../events/events.service';
 import {
@@ -16,6 +17,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly logger: LoggingService,
     private readonly eventsService: EventsService,
+    private readonly posSessionsRepository: PosSessionsRepository,
   ) {}
 
   // ─── QUERIES ────────────────────────────────────────────────
@@ -79,9 +81,7 @@ export class PaymentsService {
     }
 
     if (data.posSessionId) {
-      const session = await this.prisma.posSession.findUnique({
-        where: { id: data.posSessionId },
-      });
+      const session = await this.posSessionsRepository.findById(data.posSessionId);
       if (!session) throw new NotFoundException('PosSession', data.posSessionId);
       if (session.status !== 'OPEN') {
         throw new ValidationException({
