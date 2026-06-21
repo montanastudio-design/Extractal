@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InventoryMovementType, Prisma, SaleStatus } from '@prisma/client';
+import { InventoryMovementType, PaymentStatus, Prisma, SaleStatus } from '@prisma/client';
 import { SalesRepository, QuerySaleParams } from './sales.repository';
 import { CustomersRepository } from '../customers/customers.repository';
 import { PaymentsRepository } from '../payments/payments.repository';
@@ -469,69 +469,100 @@ export class SalesService {
   // ─── COMPLETE SALE ───────────────────────────────────────────
 
   /**
-   * Complete a CONFIRMED sale.
+   * Complete a CONFIRMED sale — fully atomic.
    *
    * Guards:
    *   - Must be CONFIRMED
    *   - Sum of COMPLETED payment amounts must >= sale.totalAmount
    *
    * Sets status → COMPLETED and stamps completedAt.
+   *
+   * Concurrency:
+   *   Pre-flight checks run outside the transaction for fast failure with no
+   *   lock held. The transaction acquires an exclusive row lock (SELECT FOR UPDATE)
+   *   on the sale before re-reading payment totals, preventing concurrent
+   *   completeSale calls from racing on the same sale row.
    */
   async completeSale(id: string, userId?: string) {
-    const sale = await this.salesRepository.findById(id);
-    if (!sale) throw new NotFoundException('Sale', id);
+    // ── Pre-flight (no lock held — fast fail) ─────────────────────────────────
+    const salePrecheck = await this.salesRepository.findById(id);
+    if (!salePrecheck) throw new NotFoundException('Sale', id);
 
-    if (sale.status !== SaleStatus.CONFIRMED) {
+    if (salePrecheck.status !== SaleStatus.CONFIRMED) {
       throw new ValidationException({
         status:
-          `Cannot complete sale '${sale.saleNumber}' — must be CONFIRMED ` +
-          `(current: ${sale.status})`,
+          `Cannot complete sale '${salePrecheck.saleNumber}' — must be CONFIRMED ` +
+          `(current: ${salePrecheck.status})`,
       });
     }
 
-    const payments = await this.paymentsRepository.findBySale(id);
-    const completedTotal = payments
-      .filter((p) => p.status === 'COMPLETED')
-      .reduce((sum, p) => sum + Number(p.amount), 0);
+    // ── Atomic transaction ─────────────────────────────────────────────────────
+    const { updated, completedTotal, saleTotal } = await this.prisma.$transaction(
+      async (tx) => {
+        // Exclusive row lock — serialises concurrent completeSale calls for same sale
+        await tx.$executeRaw`SELECT id FROM sales WHERE id::text = ${id} FOR UPDATE`;
 
-    const saleTotal = Number(sale.totalAmount);
+        const sale = await this.salesRepository.findById(id, tx);
+        if (!sale) throw new NotFoundException('Sale', id);
 
-    if (completedTotal < saleTotal) {
-      throw new ValidationException({
-        payments:
-          `Insufficient payment. Sale total: ${saleTotal.toFixed(4)}, ` +
-          `completed payments: ${completedTotal.toFixed(4)}`,
-      });
-    }
+        if (sale.status !== SaleStatus.CONFIRMED) {
+          throw new ValidationException({
+            status:
+              `Sale '${sale.saleNumber}' is no longer CONFIRMED ` +
+              `(concurrent update detected): ${sale.status}`,
+          });
+        }
 
-    const updated = await this.salesRepository.update(id, {
-      status:      SaleStatus.COMPLETED,
-      completedAt: new Date(),
-    });
+        const payments = await this.paymentsRepository.findBySale(id, tx);
+        const innerCompletedTotal = payments
+          .filter((p) => p.status === PaymentStatus.COMPLETED)
+          .reduce((sum, p) => sum + Number(p.amount), 0);
 
-    await this.prisma.auditLog.create({
-      data: {
-        action: 'COMPLETE',
-        resource: 'sale',
-        resourceId: id,
-        oldData: { status: SaleStatus.CONFIRMED },
-        newData: { status: SaleStatus.COMPLETED, completedTotal, saleTotal },
-        userId: userId ?? null,
+        const innerSaleTotal = Number(sale.totalAmount);
+
+        if (innerCompletedTotal < innerSaleTotal) {
+          throw new ValidationException({
+            payments:
+              `Insufficient payment. Sale total: ${innerSaleTotal.toFixed(4)}, ` +
+              `completed payments: ${innerCompletedTotal.toFixed(4)}`,
+          });
+        }
+
+        const result = await this.salesRepository.update(
+          id,
+          { status: SaleStatus.COMPLETED, completedAt: new Date() },
+          tx,
+        );
+
+        await tx.auditLog.create({
+          data: {
+            action:     'COMPLETE',
+            resource:   'sale',
+            resourceId: id,
+            oldData:    { status: SaleStatus.CONFIRMED },
+            newData:    { status: SaleStatus.COMPLETED, completedTotal: innerCompletedTotal, saleTotal: innerSaleTotal },
+            userId:     userId ?? null,
+          },
+        });
+
+        return { updated: result, completedTotal: innerCompletedTotal, saleTotal: innerSaleTotal };
       },
-    });
+      { maxWait: 5000, timeout: 10000 },
+    );
 
+    // ── Post-commit: events and logging ───────────────────────────────────────
     this.eventsService.publish(
       this.eventsService.createEvent(
         'sale.completed',
         'Sale',
         id,
-        { saleNumber: sale.saleNumber, totalAmount: saleTotal, completedTotal },
+        { saleNumber: salePrecheck.saleNumber, totalAmount: saleTotal, completedTotal },
         { userId },
       ),
     );
 
     this.logger.log(
-      `Sale completed: ${sale.saleNumber} — paid ${completedTotal.toFixed(4)}`,
+      `Sale completed: ${salePrecheck.saleNumber} — paid ${completedTotal.toFixed(4)}`,
       'SalesService',
     );
 

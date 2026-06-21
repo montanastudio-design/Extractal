@@ -1,0 +1,153 @@
+PHASE 7.5 — IMPLEMENTATION AUTHORIZATION (FINAL REVISION)
+
+You are authorized to begin implementation of Phase 7.5.
+
+Use the previously approved Phase 7.5 implementation plan as the baseline specification.
+
+Before writing code, apply the following mandatory adjustments.
+
+======================================================================
+MANDATORY ADJUSTMENT #1
+REPLACE INTEGRATION TEST #8
+
+REMOVE:
+
+“findBySale accepts a Prisma tx and reads within the transaction”
+
+Reason:
+This validates an internal implementation detail rather than business behavior.
+
+REPLACE WITH:
+
+“Full payment completion flow”
+
+Test objective:
+
+1. Create a CONFIRMED sale.
+2. Create a PENDING payment.
+3. Process the payment.
+4. Execute completeSale().
+5. Verify sale status becomes COMPLETED.
+6. Verify completedAt is populated.
+7. Verify no exceptions occur.
+
+This test must indirectly validate:
+
+* processPayment()
+* transaction-aware findBySale()
+* completeSale() transaction wrapper
+* sale completion after payment settlement
+
+Focus on observable business behavior, not internal implementation.
+
+======================================================================
+MANDATORY ADJUSTMENT #2
+USE ENUMS, NOT STRING LITERALS
+
+In PaymentsService:
+
+DO NOT use:
+
+payment.status !== ‘PENDING’
+
+or
+
+status === ‘COMPLETED’
+
+USE:
+
+PaymentStatus.PENDING
+PaymentStatus.COMPLETED
+PaymentStatus.FAILED
+
+throughout the service layer.
+
+Goal:
+Maintain consistency with NestJS + Prisma enum usage across the project and avoid future refactor hazards.
+
+======================================================================
+MANDATORY ADJUSTMENT #3
+VALIDATIONEXCEPTION FORMAT
+
+For new validation rules introduced in PaymentsService, follow the existing project convention:
+
+GOOD:
+
+throw new ValidationException({
+amount: ‘Payment amount must be greater than zero’,
+});
+
+throw new ValidationException({
+status: Only PENDING payments can be processed (current: ${payment.status}),
+});
+
+BAD:
+
+throw new ValidationException(‘Invalid payment’);
+
+or generic string messages.
+
+Use field-based validation payloads whenever introducing new validation errors.
+
+======================================================================
+CONFIRMED PHASE 7.5 SCOPE
+
+CREATE:
+
+1. src/payments/dto/create-payment.dto.ts
+2. src/payments/dto/query-payment.dto.ts
+3. src/payments/payments.service.ts
+4. src/payments/payments.controller.ts
+5. src/payments/payments.controller.spec.ts
+6. test/integration/phase-7-5-payments.spec.ts
+
+MODIFY:
+
+1. src/payments/payments.repository.ts
+    * add tx support to findBySale()
+    * stamp processedAt on COMPLETED status transitions
+    * add findAll()
+2. src/payments/payments.module.ts
+    * register PaymentsService
+    * register PaymentsController
+3. src/sales/sales.service.ts
+    * wrap completeSale() in a transaction
+    * add SELECT … FOR UPDATE lock
+    * use tx-aware findBySale()
+
+DO NOT MODIFY:
+
+* SalesModule architecture
+* AppModule
+* SalesRepository.findPayments()
+* PaymentStatus.REFUNDED behavior
+* FIFO inventory logic
+* Existing sales lifecycle logic
+* Existing repository structure outside approved scope
+
+======================================================================
+POST-IMPLEMENTATION REQUIREMENTS
+
+After implementation:
+
+1. Run TypeScript compilation.
+2. Run all existing tests.
+3. Run all new tests.
+4. Produce a forensic implementation report.
+
+The report must include:
+
+* Files created
+* Files modified
+* Exact endpoint list
+* Exact DTO fields
+* Service method inventory
+* Repository changes
+* Test count before and after
+* Regression results
+* Any deviations from the approved plan
+* Any newly discovered technical debt
+
+Do not skip verification.
+
+Implementation is not considered complete until the forensic report is produced.
