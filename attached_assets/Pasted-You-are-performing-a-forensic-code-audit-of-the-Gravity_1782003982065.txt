@@ -1,0 +1,177 @@
+You are performing a forensic code audit of the Gravity Zero backend.
+
+DO NOT make any modifications.
+
+DO NOT generate code.
+
+DO NOT propose improvements yet.
+
+Your task is ONLY to inspect the existing implementation and reconstruct the exact current state of SalesService.
+
+Analyze:
+
+src/sales/sales.service.ts
+
+and all dependencies directly used by it.
+
+Produce a detailed report containing:
+
+1. Service Overview
+
+* Total number of public methods
+* Total number of private methods
+* Constructor dependencies
+* Imported repositories/services/modules
+* Overall responsibilities of the service
+
+2. Public Methods Inventory
+
+For every public method provide:
+
+* Exact method name
+* Full signature
+* Parameters
+* Return type
+* Purpose
+* Internal flow summary
+* Repositories called
+* Events emitted
+* Audit logs written
+* Transactions used (yes/no)
+* Locks used (yes/no)
+
+Format:
+
+Method:
+Purpose:
+Dependencies:
+Transaction:
+Events:
+Audit:
+Call Flow:
+
+3. Internal Call Graph
+
+Build the complete call graph.
+
+Example:
+
+createDraftSale()
+├─ salesRepository.generateSaleNumber()
+├─ validateCustomer()
+├─ validatePosSession()
+└─ salesRepository.createDraft()
+
+Show every internal helper invoked by every public method.
+
+4. Transaction Analysis
+
+Identify every Prisma transaction.
+
+For each transaction report:
+
+* Method where it occurs
+* Isolation strategy
+* FOR UPDATE usage
+* Locked entities
+* Timeout settings
+* Atomic operations performed
+
+5. Event Analysis
+
+List every event emitted by SalesService.
+
+For each event:
+
+* Event name
+* Trigger method
+* Payload structure
+* Publish location (inside transaction or after commit)
+
+6. Inventory Integration Analysis
+
+Describe exactly how SalesService interacts with:
+
+* InventoryRepository
+* LotsRepository
+
+For each interaction explain:
+
+* Read operations
+* Write operations
+* FIFO logic
+* Stock validation
+* Rollback logic
+
+7. Sale Lifecycle Reconstruction
+
+Reconstruct the complete sale state machine.
+
+Example:
+
+DRAFT
+├─ confirmSale()
+│    ↓
+CONFIRMED
+├─ completeSale()
+│    ↓
+COMPLETED
+
+Include all allowed transitions.
+
+Identify invalid transitions.
+
+8. Missing Functionality
+
+Based only on the current code:
+
+Identify business operations that are not implemented.
+
+Examples:
+
+* update item
+* delete draft
+* return sale
+* partial payment
+
+Only report what is truly absent.
+
+9. Production Readiness Assessment
+
+Classify:
+
+* Ready
+* Partially Ready
+* Not Ready
+
+for:
+
+* Draft creation
+* Item management
+* FIFO consumption
+* Inventory synchronization
+* Payment validation
+* Sale completion
+* Sale cancellation
+
+10. Executive Conclusion
+
+Answer these questions explicitly:
+
+1. Is Phase 7.3 actually complete?
+2. How many business methods exist?
+3. Is any method still a stub?
+4. Can the Sales lifecycle run end-to-end from service layer only?
+5. What exact work remains before Phase 7.4 can begin?
+
+IMPORTANT:
+
+Do not speculate.
+
+Do not infer missing code.
+
+Base every conclusion only on files actually found in the workspace.
+
+If something cannot be verified directly, state:
+
+“NOT VERIFIED IN CODEBASE”.
