@@ -1,0 +1,315 @@
+PHASE 7.6 — POS SESSIONS FORENSIC AUDIT
+
+IMPORTANT INSTRUCTIONS
+
+Read source files directly. Do NOT summarize from memory. Do NOT infer. Do NOT assume. Every conclusion must be backed by direct source inspection.
+
+Produce a forensic report with exact file names, line numbers, method signatures, state transitions, dependencies, transaction behavior, repository usage, controller coverage, DTO coverage, test coverage, architectural risks, and implementation gaps.
+
+This is an audit only.
+
+DO NOT write code.
+
+DO NOT modify files.
+
+DO NOT generate implementation yet.
+
+====================================================
+SECTION 1 — DOMAIN MODEL AUDIT
+
+Inspect:
+
+* prisma/schema.prisma
+* PosSession model
+* CashRegister model
+* All related enums
+
+Provide:
+
+1. Full PosSession model
+2. Full CashRegister model
+3. All indexes
+4. All foreign keys
+5. All delete behaviors
+6. All enum definitions
+7. All timestamps
+8. All nullable fields
+9. Full lifecycle implied by schema
+
+Build the complete state machine.
+
+Example:
+
+OPEN
+↓
+CLOSED
+
+or
+
+OPEN
+↓
+SUSPENDED
+↓
+CLOSED
+
+Only use states that actually exist in source.
+
+====================================================
+SECTION 2 — REPOSITORY FORENSIC AUDIT
+
+Inspect:
+
+* pos-sessions.repository.ts
+* cash-registers.repository.ts
+* any repository directly interacting with PosSession or CashRegister
+
+For every repository:
+
+Provide:
+
+* public methods
+* signatures
+* return types
+* transaction support
+* query patterns
+* included relations
+* pagination support
+* locking behavior
+* unused methods
+* duplicate methods
+
+For every method provide:
+
+Method
+Purpose
+Dependencies
+Transaction-aware?
+Used anywhere?
+Test coverage?
+
+====================================================
+SECTION 3 — SERVICE LAYER AUDIT
+
+Inspect:
+
+* pos-sessions.service.ts
+* cash-registers.service.ts
+* any service calling PosSession repositories
+
+Provide:
+
+For every public method:
+
+Method name
+Signature
+Purpose
+Guards
+Exceptions
+State transitions
+Events
+Audit logs
+Transactions
+External dependencies
+
+Build complete call graph.
+
+====================================================
+SECTION 4 — SALES INTEGRATION AUDIT
+
+Inspect:
+
+* sales.service.ts
+* payments.service.ts
+* any repository usage involving posSessionId
+
+Answer:
+
+1. How does SalesService currently validate POS sessions?
+2. How does PaymentsService currently validate POS sessions?
+3. Can sales be created without an OPEN session?
+4. Can payments be created without an OPEN session?
+5. Can a CLOSED session receive new sales?
+6. Can a CLOSED session receive new payments?
+7. Which validations already exist?
+8. Which validations are missing?
+
+Provide exact source references.
+
+====================================================
+SECTION 5 — CASH RECONCILIATION AUDIT
+
+Determine whether the system already supports:
+
+* opening amount
+* closing amount
+* expected cash
+* actual cash
+* overage
+* shortage
+* reconciliation notes
+
+For each:
+
+Present:
+
+Supported?
+Field location?
+Service logic?
+Controller endpoint?
+Test coverage?
+
+If not supported:
+
+Explicitly state:
+
+NOT IMPLEMENTED
+
+====================================================
+SECTION 6 — EVENT AUDIT
+
+Search entire codebase for:
+
+session.opened
+session.closed
+session.reconciled
+cash_register.opened
+cash_register.closed
+
+Provide:
+
+Event name
+Publisher
+Payload
+Transaction location
+Consumers
+
+If event does not exist:
+
+State:
+
+NOT IMPLEMENTED
+
+====================================================
+SECTION 7 — CONTROLLER AUDIT
+
+Inspect:
+
+* pos-sessions.controller.ts
+* cash-registers.controller.ts
+
+Provide:
+
+All endpoints
+Roles
+Swagger coverage
+Validation
+DTO mapping
+CurrentUser usage
+HTTP codes
+
+Identify:
+
+Missing endpoints
+Duplicate endpoints
+Unsafe endpoints
+
+====================================================
+SECTION 8 — TEST COVERAGE AUDIT
+
+Inspect all:
+
+* controller tests
+* service tests
+* repository tests
+* integration tests
+
+Provide:
+
+Coverage matrix:
+
+Feature
+Covered?
+How?
+Missing?
+
+Explicitly identify:
+
+Untested transitions
+Untested failures
+Untested transactions
+Untested race conditions
+
+====================================================
+SECTION 9 — PRODUCTION READINESS AUDIT
+
+Determine if the current POS Session subsystem supports:
+
+OPEN SESSION
+↓
+CREATE SALES
+↓
+CREATE PAYMENTS
+↓
+CLOSE SESSION
+↓
+RECONCILIATION
+
+For each step:
+
+READY
+PARTIALLY READY
+NOT IMPLEMENTED
+
+with evidence.
+
+====================================================
+SECTION 10 — PHASE 7.6 RECONSTRUCTION
+
+Based ONLY on audited source files:
+
+Produce:
+
+1. Exact missing functionality
+2. Required repositories changes
+3. Required service methods
+4. Required controller endpoints
+5. Required DTOs
+6. Required tests
+7. Required transactions
+8. Required state machine rules
+9. Required reconciliation rules
+10. Estimated implementation scope
+
+Do NOT write code.
+
+Do NOT generate DTOs.
+
+Do NOT generate controllers.
+
+Only produce the implementation blueprint.
+
+====================================================
+SECTION 11 — TECHNICAL DEBT REGISTER
+
+List every architectural issue discovered.
+
+Format:
+
+ID
+Issue
+Location
+Severity
+Recommendation
+
+====================================================
+SECTION 12 — FINAL VERDICT
+
+Answer:
+
+1. Is PosSession subsystem production ready?
+2. What prevents production readiness?
+3. What must be implemented in Phase 7.6?
+4. What can be deferred?
+5. What should Phase 7.7 be after Pos Sessions?
+
+Provide a PASS / PARTIAL / FAIL verdict with evidence.
