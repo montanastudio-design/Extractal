@@ -1,0 +1,101 @@
+Phase 7.3 — Implement SalesService Business Logic
+
+Context:
+
+The following components already exist and must be reused, not reimplemented:
+
+* SalesRepository
+* CustomersRepository
+* PaymentsRepository
+* PosSessionsRepository
+* InventoryService
+* AuditLog infrastructure
+* EventsService
+* FIFO inventory consumption engine inside InventoryService
+* sale_number_seq
+* pos_session_number_seq
+
+Important:
+
+Do NOT create new repositories.
+Do NOT modify Prisma schema.
+Do NOT create new inventory consumption logic.
+Reuse the existing InventoryService FIFO implementation.
+
+Implement the complete:
+
+src/sales/sales.service.ts
+
+Required methods:
+
+1. createDraftSale()
+2. addItemToDraft()
+3. removeItemFromDraft()
+4. recalculateTotals()
+5. confirmSale()
+6. completeSale()
+7. cancelSale()
+
+Business rules:
+
+DRAFT
+
+* Only DRAFT sales can be modified.
+* Items can only be added or removed while DRAFT.
+* Totals must be recalculated after every modification.
+
+CONFIRM
+
+confirmSale():
+
+* Validate sale exists.
+* Validate sale status is DRAFT.
+* Validate all items have stock available.
+* Consume inventory using existing InventoryService FIFO logic.
+* Create InventoryMovement SALE records.
+* Create SaleItemLot records reflecting actual lot consumption.
+* Change status to CONFIRMED.
+* Entire operation must be transactional.
+
+COMPLETE
+
+completeSale():
+
+* Validate sale is CONFIRMED.
+* Calculate total completed payments.
+* Payments must equal or exceed sale total.
+* Set status to COMPLETED.
+* Set completedAt.
+* Publish sale.completed event.
+* Create audit log.
+
+CANCEL
+
+cancelSale():
+
+* Allow only DRAFT or CONFIRMED sales.
+* If DRAFT:
+    * simply cancel.
+* If CONFIRMED:
+    * reverse inventory consumption.
+    * create reversal SaleItemLot rows with isReversal = true.
+    * create reversal InventoryMovement rows.
+* Set status = CANCELLED.
+* Set cancelledAt.
+* Publish sale.cancelled event.
+* Create audit log.
+
+Architecture requirements:
+
+* Follow the same style used in InventoryService and PurchasesService.
+* Use Prisma transactions.
+* Use ValidationException, ConflictException and NotFoundException consistently.
+* Publish EventsService events for every state transition.
+* Create AuditLog entries for every mutation.
+* Reuse existing repositories whenever possible.
+* Do not generate controllers yet.
+* Do not generate tests yet.
+
+Deliverable:
+
+Return the complete contents of src/sales/sales.service.ts only.
