@@ -1,0 +1,263 @@
+You are acting as a Senior Software Architect specializing in NestJS, Prisma, PostgreSQL, Domain-Driven Design, ERP systems, inventory management, and transactional business applications.
+
+Your task is to perform a COMPLETE WORKSPACE AUDIT of the current project and determine the exact implementation status of the Sales module and its surrounding architecture.
+
+Do NOT perform a superficial file review.
+
+Inspect the actual codebase, module relationships, dependencies, services, repositories, controllers, DTOs, events, transactions, inventory integrations, payment flows, and business logic.
+
+Your objective is to reconstruct the current project state and determine exactly where development stopped.
+
+PRIMARY GOAL
+
+Determine:
+
+1. What has already been fully implemented.
+2. What has been partially implemented.
+3. What is missing.
+4. Which roadmap phase is completed.
+5. Which roadmap phase is currently in progress.
+6. What should be implemented next.
+
+Base all conclusions on actual source code evidence.
+
+Never assume functionality exists simply because a file exists.
+
+⸻
+
+SECTION 1 — SYSTEM ARCHITECTURE
+
+Analyze:
+
+* AppModule
+* ConfigModule
+* DatabaseModule
+* PrismaService
+* EventsModule
+* InventoryModule
+* LotsModule
+* CustomersModule
+* PaymentsModule
+* PosSessionsModule
+* SalesModule
+
+Explain:
+
+* Module relationships
+* Dependency flow
+* Cross-module communication
+* Architectural strengths
+* Architectural concerns
+
+⸻
+
+SECTION 2 — SALES MODULE AUDIT
+
+Inspect every file related to Sales:
+
+* sales.module.ts
+* sales.service.ts
+* sales.repository.ts
+* sales.controller.ts
+* DTOs
+* validators
+* interfaces
+* events
+* tests
+* helper classes
+* utility classes
+
+For each file determine:
+
+* Fully implemented
+* Partially implemented
+* Placeholder/scaffold
+* Missing implementation
+
+Identify:
+
+* Empty methods
+* TODOs
+* Stubs
+* Dead code
+* Unused dependencies
+
+⸻
+
+SECTION 3 — SALES BUSINESS FLOW ANALYSIS
+
+Determine whether the system currently supports:
+
+* Create sale draft
+* Update sale draft
+* Delete sale draft
+* Add sale items
+* Remove sale items
+* Edit sale items
+* Calculate subtotal
+* Calculate taxes
+* Apply discounts
+* Register payments
+* Complete sale
+* Cancel sale
+* Reverse sale
+* Generate invoices
+* Handle outstanding balances
+* Multi-payment support
+
+For each feature classify as:
+
+IMPLEMENTED
+PARTIALLY IMPLEMENTED
+NOT IMPLEMENTED
+
+Provide evidence.
+
+⸻
+
+SECTION 4 — INVENTORY & FIFO INTEGRATION
+
+Verify actual implementation of:
+
+* Inventory validation
+* Stock reservation
+* Stock deduction
+* FIFO lot consumption
+* Lot tracking
+* Negative stock prevention
+* Inventory movement creation
+* Inventory rollback
+
+Classify each feature and provide evidence.
+
+⸻
+
+SECTION 5 — TRANSACTIONAL SAFETY
+
+Review:
+
+* Prisma transactions
+* TransactionClient usage
+* Atomic operations
+* Sequence generation
+* Sale number generation
+* Concurrency handling
+
+Identify:
+
+* Race conditions
+* Duplicate-sale risks
+* Inventory consistency risks
+* Payment consistency risks
+
+Assess whether the current implementation is safe for concurrent users.
+
+⸻
+
+SECTION 6 — EVENTS & DOMAIN EVENTS
+
+Analyze:
+
+* EventsModule
+* EventsService
+* EventEmitter usage
+
+Determine:
+
+* Existing events
+* Sales-related events
+* Missing events
+* Planned but unimplemented event flows
+
+Classify each area.
+
+⸻
+
+SECTION 7 — ROADMAP RECONSTRUCTION
+
+Based only on the codebase, estimate completion levels:
+
+Phase 7.1
+Phase 7.2
+Phase 7.3
+Phase 7.4
+Phase 7.5
+Phase 7.6
+Phase 7.7
+Phase 7.8
+
+For each phase provide:
+
+* Completion %
+* Evidence
+* Missing work
+
+Do not guess.
+
+If evidence is insufficient, explicitly state:
+
+“Unable to determine from current codebase.”
+
+⸻
+
+SECTION 8 — DEVELOPMENT TIMELINE RECONSTRUCTION
+
+Attempt to reconstruct:
+
+* Last clearly completed milestone
+* Current active milestone
+* Next logical milestone
+
+Explain why.
+
+⸻
+
+SECTION 9 — TECHNICAL DEBT
+
+Identify:
+
+* Architectural debt
+* Dependency issues
+* Module coupling concerns
+* Missing abstractions
+* Missing tests
+* Scalability concerns
+
+Rank each issue:
+
+LOW
+MEDIUM
+HIGH
+CRITICAL
+
+⸻
+
+SECTION 10 — EXECUTIVE SUMMARY
+
+Provide:
+
+A. Last completed phase
+
+B. Current phase in progress
+
+C. Estimated overall Sales module completion (%)
+
+D. Top 10 missing tasks
+
+E. Highest technical risks
+
+F. Recommended next implementation step
+
+G. Recommended development order for remaining work
+
+⸻
+
+IMPORTANT RULES
+
+* Use only evidence found in the workspace.
+* Do not assume functionality exists.
+* If something is not found, explicitly state:
+    “NOT FOUND IN WORKSPACE”.
+* Distinguish clearly between implemented code and architectural intention.
+* Be precise and evidence-based.
+* The goal is to determine the exact current development state of the project.
