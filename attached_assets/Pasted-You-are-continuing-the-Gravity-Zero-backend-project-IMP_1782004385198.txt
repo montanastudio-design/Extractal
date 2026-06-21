@@ -1,0 +1,133 @@
+You are continuing the Gravity Zero backend project.
+
+IMPORTANT CONTEXT
+
+Phase 7.1 (Database Schema): COMPLETE
+Phase 7.2 (Repositories): COMPLETE
+Phase 7.3 (SalesService Business Logic): COMPLETE AND VERIFIED
+
+The following methods already exist and MUST be reused exactly as implemented:
+
+* findAll()
+* findById()
+* createDraftSale()
+* addItemToDraft()
+* removeItemFromDraft()
+* recalculateTotals()
+* confirmSale()
+* completeSale()
+* cancelSale()
+
+DO NOT modify SalesService business logic unless a compilation error requires it.
+
+DO NOT redesign inventory logic.
+
+DO NOT redesign FIFO consumption.
+
+DO NOT redesign transactions.
+
+DO NOT redesign events.
+
+DO NOT redesign audit logging.
+
+Assume SalesService is production-ready and already verified.
+
+OBJECTIVE
+
+Implement Phase 7.4:
+
+SalesController
+Sales DTO Suite
+Validation Layer
+Swagger Documentation
+Controller Tests
+
+BEFORE WRITING ANY CODE
+
+First inspect:
+
+* sales.controller.ts
+* sales.service.ts
+* existing DTO folders
+* project validation conventions
+* Swagger conventions used elsewhere in the codebase
+* exception patterns already used in the project
+
+Then provide:
+
+Phase 7.4 Implementation Plan
+
+List:
+
+1. DTO files to create
+2. Controller endpoints to create
+3. Validation decorators required
+4. Swagger decorators required
+5. Controller tests required
+
+Wait until the plan is complete.
+
+ONLY AFTER THE PLAN IS APPROVED:
+
+Generate production-quality code.
+
+REQUIRED ENDPOINTS
+
+GET /sales
+GET /sales/:id
+
+POST /sales
+
+POST /sales/:id/items
+
+DELETE /sales/:id/items/:itemId
+
+POST /sales/:id/confirm
+
+POST /sales/:id/complete
+
+POST /sales/:id/cancel
+
+DTO REQUIREMENTS
+
+Create DTOs only for controller input.
+
+Do not duplicate business logic already present inside SalesService.
+
+Validation must use:
+
+* class-validator
+* class-transformer
+
+Use existing project conventions.
+
+CONTROLLER REQUIREMENTS
+
+Controllers must:
+
+* delegate to SalesService
+* remain thin
+* contain no business logic
+* use proper NestJS decorators
+* expose Swagger metadata
+* return service results directly
+
+TEST REQUIREMENTS
+
+Generate controller-level tests only.
+
+Do not rewrite repository or service tests.
+
+SUCCESS CRITERIA
+
+At the end of Phase 7.4:
+
+* SalesService remains unchanged
+* SalesController is fully functional
+* DTO validation exists
+* Swagger documentation exists
+* Controller tests pass
+* Project compiles without errors
+
+Produce the implementation plan first.
+Do not start coding immediately.
